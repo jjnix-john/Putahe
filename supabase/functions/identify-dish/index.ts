@@ -1,8 +1,12 @@
 // Supabase Edge Function — identify-dish
-// Runtime: Deno (deployed via `supabase functions deploy identify-dish`)
-// Secret required: OPENROUTER_API_KEY (set via `supabase secrets set OPENROUTER_API_KEY=...`)
+// Runtime: Deno (deployed via `npx supabase functions deploy identify-dish --no-verify-jwt`)
+// Supported secrets (set EITHER one in Supabase Dashboard -> Edge Functions -> Secrets,
+// or via CLI `npx supabase secrets set GEMINI_API_KEY=...` / `OPENROUTER_API_KEY=...`):
+//   1. GEMINI_API_KEY     (Recommended — free tier at https://aistudio.google.com/apikey)
+//   2. OPENROUTER_API_KEY (Alternative — free tier at https://openrouter.ai/keys)
+//
 // Security practices enforced:
-// - Backend authentication verification via Supabase Auth (or anon key + rate limit)
+// - Fail-closed authentication header verification
 // - Sliding-window IP/user rate limiting (10 requests / minute)
 // - Strict MIME type and payload size validation (<= 1.5 MB)
 // - Server-side output sanitization
@@ -28,6 +32,13 @@ const MAX_BASE64_LENGTH = 2_000_000; // ~1.5 MB decoded
 const RATE_WINDOW_MS = 60_000;
 const MAX_REQUESTS_PER_WINDOW = 10;
 const rateBuckets = new Map<string, number[]>();
+
+const GEMINI_MODELS = ["gemini-2.5-flash", "gemini-2.0-flash"];
+const OPENROUTER_VISION_MODELS = [
+  "google/gemini-2.0-flash-exp:free",
+  "meta-llama/llama-3.2-11b-vision-instruct:free",
+  "qwen/qwen2.5-vl-72b-instruct:free",
+];
 
 interface IdentifyResult {
   is_food: boolean;
@@ -58,7 +69,7 @@ function checkRateLimit(clientKey: string): boolean {
   return true;
 }
 
-const SYSTEM_PROMPT = `You are a culinary AI. Analyze the food image and respond ONLY with a valid JSON object — no markdown, no code fences, no commentary.
+const SYSTEM_PROMPT = `You are a culinary AI specializing in Filipino and international cuisine. Analyze the food image and respond ONLY with a valid JSON object — no markdown, no code fences, no commentary.
 
 Schema:
 {
@@ -76,6 +87,142 @@ Rules:
 - ingredients: visible and inferred ingredients with estimated quantities.
 - steps: cooking steps as an array of plain imperative strings.
 - Output valid JSON only. No other text.`;
+
+async function callGeminiVision(
+  geminiKey: string,
+  base64Image: string,
+  mimeType: string,
+  signal: AbortSignal
+): Promise<string> {
+  for (const model of GEMINI_MODELS) {
+    const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(geminiKey)}`;
+    const res = await fetch(url, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        contents: [
+          {
+            role: "user",
+            parts: [
+              { text: SYSTEM_PROMPT },
+              {
+                inlineData: {
+                  mimeType,
+                  data: base64Image,
+                },
+              },
+            ],
+          },
+        ],
+        generationConfig: {
+          temperature: 0.2,
+          maxOutputTokens: 2048,
+          responseMimeType: "application/json",
+        },
+      }),
+      signal,
+    });
+
+    if (!res.ok) continue;
+
+    const data = (await res.json()) as {
+      candidates?: Array<{
+        content?: { parts?: Array<{ text?: string }> };
+      }>;
+    };
+    const text = data.candidates?.[0]?.content?.parts?.[0]?.text ?? "";
+    if (text.trim()) return text;
+  }
+
+  throw new Error("Gemini upstream unavailable");
+}
+
+async function callOpenRouterVision(
+  openRouterKey: string,
+  base64Image: string,
+  mimeType: string,
+  signal: AbortSignal
+): Promise<string> {
+  for (const model of OPENROUTER_VISION_MODELS) {
+    const res = await fetch("https://openrouter.ai/api/v1/chat/completions", {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${openRouterKey}`,
+        "Content-Type": "application/json",
+        "HTTP-Referer": "https://putahe.app",
+        "X-Title": "Putahe",
+      },
+      body: JSON.stringify({
+        model,
+        messages: [
+          {
+            role: "user",
+            content: [
+              { type: "text", text: SYSTEM_PROMPT },
+              {
+                type: "image_url",
+                image_url: { url: `data:${mimeType};base64,${base64Image}` },
+              },
+            ],
+          },
+        ],
+        temperature: 0.2,
+        max_tokens: 2048,
+      }),
+      signal,
+    });
+
+    if (!res.ok) continue;
+
+    const data = (await res.json()) as {
+      choices?: Array<{ message?: { content?: string } }>;
+      error?: { message: string };
+    };
+    if (data.error) continue;
+    const text = data.choices?.[0]?.message?.content ?? "";
+    if (text.trim()) return text;
+  }
+
+  throw new Error("OpenRouter upstream unavailable");
+}
+
+function parseAndSanitizeResult(rawText: string): IdentifyResult {
+  const cleaned = rawText
+    .replace(/^```(?:json)?\s*/i, "")
+    .replace(/\s*```$/, "")
+    .trim();
+
+  // Extract JSON object if model wrapped it with stray prose
+  const firstBrace = cleaned.indexOf("{");
+  const lastBrace = cleaned.lastIndexOf("}");
+  const jsonText =
+    firstBrace !== -1 && lastBrace > firstBrace
+      ? cleaned.slice(firstBrace, lastBrace + 1)
+      : cleaned;
+
+  const parsed = JSON.parse(jsonText) as IdentifyResult;
+  if (typeof parsed.is_food !== "boolean") {
+    throw new Error("Invalid response schema");
+  }
+
+  return {
+    is_food: parsed.is_food,
+    dish_name: sanitizeText(parsed.dish_name, 120),
+    confidence_note: sanitizeText(parsed.confidence_note, 240),
+    ingredients: Array.isArray(parsed.ingredients)
+      ? parsed.ingredients.slice(0, 30).map((ing) => ({
+          name: sanitizeText(ing?.name, 100),
+          quantity: sanitizeText(ing?.quantity, 60),
+        }))
+      : [],
+    steps: Array.isArray(parsed.steps)
+      ? parsed.steps
+          .slice(0, 25)
+          .map((s) => sanitizeText(s, 500))
+          .filter(Boolean)
+      : [],
+  };
+}
 
 serve(async (req: Request) => {
   if (req.method === "OPTIONS") {
@@ -119,11 +266,12 @@ serve(async (req: Request) => {
     );
   }
 
-  const apiKey = Deno.env.get("OPENROUTER_API_KEY");
-  if (!apiKey) {
+  const geminiKey = Deno.env.get("GEMINI_API_KEY");
+  const openRouterKey = Deno.env.get("OPENROUTER_API_KEY");
+  if (!geminiKey && !openRouterKey) {
     return new Response(
       JSON.stringify({
-        error: "Dish identification service is temporarily unavailable.",
+        error: "Dish identification service is not configured yet.",
       }),
       {
         status: 503,
@@ -184,52 +332,53 @@ serve(async (req: Request) => {
     );
   }
 
-  // ─── 4. Call AI Vision Service with 15s Timeout ───────────────────────────
-  const payload = {
-    model: "qwen/qwen-2.5-vl-72b-instruct:free",
-    messages: [
-      {
-        role: "user",
-        content: [
-          { type: "text", text: SYSTEM_PROMPT },
-          {
-            type: "image_url",
-            image_url: { url: `data:${mimeType};base64,${base64Image}` },
-          },
-        ],
-      },
-    ],
-    temperature: 0.2,
-    max_tokens: 2048,
-  };
-
+  // ─── 4. Call AI Vision Service (Gemini first, OpenRouter fallback) ────────
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 15_000);
 
-  let openRouterResponse: Response;
+  let rawText = "";
   try {
-    openRouterResponse = await fetch(
-      "https://openrouter.ai/api/v1/chat/completions",
-      {
-        method: "POST",
-        headers: {
-          Authorization: `Bearer ${apiKey}`,
-          "Content-Type": "application/json",
-          "HTTP-Referer": "https://putahe.app",
-          "X-Title": "Putahe",
-        },
-        body: JSON.stringify(payload),
-        signal: controller.signal,
+    if (geminiKey) {
+      try {
+        rawText = await callGeminiVision(
+          geminiKey,
+          base64Image,
+          mimeType,
+          controller.signal
+        );
+      } catch {
+        if (openRouterKey) {
+          rawText = await callOpenRouterVision(
+            openRouterKey,
+            base64Image,
+            mimeType,
+            controller.signal
+          );
+        } else {
+          throw new Error("Vision provider failed");
+        }
       }
-    );
-  } catch {
+    } else if (openRouterKey) {
+      rawText = await callOpenRouterVision(
+        openRouterKey,
+        base64Image,
+        mimeType,
+        controller.signal
+      );
+    }
+  } catch (err) {
     clearTimeout(timeout);
+    const isAbort =
+      err instanceof Error &&
+      (err.name === "AbortError" || err.message.includes("abort"));
     return new Response(
       JSON.stringify({
-        error: "AI analysis timed out. Please try again with a clearer photo.",
+        error: isAbort
+          ? "AI analysis timed out. Please try again with a clearer photo."
+          : "Unable to analyze dish right now. Please try again later.",
       }),
       {
-        status: 504,
+        status: isAbort ? 504 : 502,
         headers: { ...CORS_HEADERS, "Content-Type": "application/json" },
       }
     );
@@ -237,58 +386,9 @@ serve(async (req: Request) => {
     clearTimeout(timeout);
   }
 
-  if (!openRouterResponse.ok) {
-    return new Response(
-      JSON.stringify({
-        error: "Unable to analyze dish right now. Please try again later.",
-      }),
-      {
-        status: 502,
-        headers: { ...CORS_HEADERS, "Content-Type": "application/json" },
-      }
-    );
-  }
-
   // ─── 5. Parse, Validate, and Sanitize Output ──────────────────────────────
   try {
-    const orData = (await openRouterResponse.json()) as {
-      choices?: Array<{ message?: { content?: string } }>;
-      error?: { message: string };
-    };
-
-    if (orData.error) {
-      throw new Error("Upstream model error");
-    }
-
-    const rawText = orData.choices?.[0]?.message?.content ?? "";
-    const jsonText = rawText
-      .replace(/^```(?:json)?\s*/i, "")
-      .replace(/\s*```$/, "")
-      .trim();
-
-    const parsed = JSON.parse(jsonText) as IdentifyResult;
-    if (typeof parsed.is_food !== "boolean") {
-      throw new Error("Invalid response schema");
-    }
-
-    const safeResult: IdentifyResult = {
-      is_food: parsed.is_food,
-      dish_name: sanitizeText(parsed.dish_name, 120),
-      confidence_note: sanitizeText(parsed.confidence_note, 240),
-      ingredients: Array.isArray(parsed.ingredients)
-        ? parsed.ingredients.slice(0, 30).map((ing) => ({
-            name: sanitizeText(ing?.name, 100),
-            quantity: sanitizeText(ing?.quantity, 60),
-          }))
-        : [],
-      steps: Array.isArray(parsed.steps)
-        ? parsed.steps
-            .slice(0, 25)
-            .map((s) => sanitizeText(s, 500))
-            .filter(Boolean)
-        : [],
-    };
-
+    const safeResult = parseAndSanitizeResult(rawText);
     return new Response(JSON.stringify(safeResult), {
       status: 200,
       headers: { ...CORS_HEADERS, "Content-Type": "application/json" },

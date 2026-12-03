@@ -18,12 +18,20 @@ interface ThreadCardProps {
 function formatRelativeTime(isoString: string): string {
   const diff = Date.now() - new Date(isoString).getTime();
   const mins = Math.floor(diff / 60_000);
-  if (mins < 1) return "just now";
-  if (mins < 60) return `${mins}m ago`;
+  if (mins < 1) return "Just now";
+  if (mins < 60) return `${mins}m`;
   const hours = Math.floor(mins / 60);
-  if (hours < 24) return `${hours}h ago`;
+  if (hours < 24) return `${hours}h`;
   const days = Math.floor(hours / 24);
-  return `${days}d ago`;
+  return `${days}d`;
+}
+
+function getFallbackAvatarId(authorId: string): string {
+  let hash = 0;
+  for (let i = 0; i < authorId.length; i++) {
+    hash = (hash * 31 + authorId.charCodeAt(i)) % 5;
+  }
+  return `companion-${(Math.abs(hash) % 5) + 1}`;
 }
 
 export function ThreadCard({
@@ -38,19 +46,21 @@ export function ThreadCard({
   onReport,
 }: ThreadCardProps) {
   const authorName =
-    post.profiles?.display_name ?? post.author_id.slice(0, 8);
-  const avatarId = post.profiles?.avatar_url;
+    post.profiles?.display_name ?? `Chef ${post.author_id.slice(0, 6)}`;
+  const avatarId =
+    post.profiles?.avatar_url || getFallbackAvatarId(post.author_id);
   const companionOpt = getCompanionOption(avatarId);
 
   const likeCount = post.like_count ?? 0;
   const replyCount = post.reply_count ?? 0;
   const liked = Boolean(post.liked_by_me);
+  const hasEngagement = likeCount > 0 || replyCount > 0;
 
   return (
-    <Pressable onPress={onPress} style={styles.card}>
-      {/* Top Author Row + Own Post Controls */}
+    <View style={styles.card}>
+      {/* Facebook-style Post Header */}
       <View style={styles.headerRow}>
-        <View style={styles.authorLeft}>
+        <Pressable onPress={onPress} style={styles.authorLeft}>
           <View
             style={[
               styles.avatarCircle,
@@ -66,41 +76,46 @@ export function ThreadCard({
               resizeMode="contain"
             />
           </View>
-          <View>
+          <View style={styles.authorMetaCol}>
             <View style={styles.nameRow}>
-              <Text style={styles.authorName}>{authorName}</Text>
+              <Text style={styles.authorName} numberOfLines={1}>
+                {authorName}
+              </Text>
               {isOwn && (
                 <View style={styles.youBadge}>
                   <Text style={styles.youBadgeText}>You</Text>
                 </View>
               )}
             </View>
-            <Text style={styles.timeText}>
-              {formatRelativeTime(post.created_at)}
-              {post.updated_at ? " • edited" : ""}
-            </Text>
+            <View style={styles.timeMetaRow}>
+              <Text style={styles.timeText}>
+                {formatRelativeTime(post.created_at)}
+                {post.updated_at ? " · Edited" : ""} ·{" "}
+              </Text>
+              <Ionicons name="earth" size={12} color="#7D8570" />
+            </View>
           </View>
-        </View>
+        </Pressable>
 
-        {/* Manage Own Post Buttons (Edit & Delete) or Report Button */}
+        {/* Subtle Top-Right Controls */}
         {isOwn && (onEdit || onDelete) ? (
           <View style={styles.ownerActions}>
             {onEdit && (
               <Pressable
                 onPress={onEdit}
                 hitSlop={8}
-                style={styles.ownerIconBtn}
+                style={styles.subtleIconBtn}
               >
-                <Ionicons name="create-outline" size={16} color="#646F58" />
+                <Ionicons name="create-outline" size={17} color="#646F58" />
               </Pressable>
             )}
             {onDelete && (
               <Pressable
                 onPress={onDelete}
                 hitSlop={8}
-                style={[styles.ownerIconBtn, styles.deleteIconBtn]}
+                style={styles.subtleIconBtn}
               >
-                <Ionicons name="trash-outline" size={16} color="#B91C1C" />
+                <Ionicons name="trash-outline" size={17} color="#B91C1C" />
               </Pressable>
             )}
           </View>
@@ -108,119 +123,148 @@ export function ThreadCard({
           <Pressable
             onPress={onReport}
             hitSlop={8}
-            style={styles.ownerIconBtn}
+            style={styles.subtleIconBtn}
           >
-            <Ionicons name="flag-outline" size={15} color="#7D8570" />
+            <Ionicons name="flag-outline" size={16} color="#7D8570" />
           </Pressable>
         ) : null}
       </View>
 
-      {/* Post Title & Body Preview */}
-      <Text style={styles.title} numberOfLines={2}>
-        {post.title}
-      </Text>
-      {post.body ? (
-        <Text style={styles.bodyPreview} numberOfLines={3}>
-          {post.body}
-        </Text>
-      ) : null}
+      {/* Post Content Body */}
+      <Pressable onPress={onPress} style={styles.contentWrap}>
+        <Text style={styles.title}>{post.title}</Text>
+        {post.body ? (
+          <Text style={styles.bodyText} numberOfLines={5}>
+            {post.body}
+          </Text>
+        ) : null}
 
-      {/* Recipe Tag */}
-      {post.recipe_tag ? (
-        <View style={styles.tagPill}>
-          <Ionicons name="pricetag-outline" size={11} color="#646F58" />
-          <Text style={styles.tagText}>#{post.recipe_tag}</Text>
-        </View>
-      ) : null}
+        {/* Recipe Hashtag / Topic Strip */}
+        {post.recipe_tag ? (
+          <View style={styles.tagRow}>
+            <View style={styles.tagChip}>
+              <Ionicons name="restaurant-outline" size={12} color="#3AA346" />
+              <Text style={styles.tagText}>#{post.recipe_tag}</Text>
+            </View>
+          </View>
+        ) : null}
+      </Pressable>
 
-      {/* Divider */}
+      {/* Facebook-style Engagement Summary Bar (Reactions left, Comments right) */}
+      {hasEngagement && (
+        <Pressable onPress={onPress} style={styles.engagementRow}>
+          <View style={styles.reactionsSummary}>
+            {likeCount > 0 && (
+              <>
+                <View style={styles.reactionBubble}>
+                  <Ionicons name="thumbs-up" size={10} color="#504B3A" />
+                </View>
+                <Text style={styles.engagementText}>
+                  {liked && likeCount > 1
+                    ? `You and ${likeCount - 1} ${likeCount - 1 === 1 ? "other" : "others"}`
+                    : liked
+                      ? "You"
+                      : `${likeCount}`}
+                </Text>
+              </>
+            )}
+          </View>
+
+          {replyCount > 0 && (
+            <Text style={styles.engagementText}>
+              {replyCount} {replyCount === 1 ? "comment" : "comments"}
+            </Text>
+          )}
+        </Pressable>
+      )}
+
+      {/* Hairline Divider */}
       <View style={styles.divider} />
 
-      {/* Social Action Bar: Like, Comment, Share */}
+      {/* Facebook-style Flat 3-Column Action Footer: Like | Comment | Share */}
       <View style={styles.actionBar}>
-        {/* Like Button */}
         <Pressable
           onPress={onLike ?? onPress}
-          hitSlop={6}
-          style={[styles.actionBtn, liked && styles.actionBtnLiked]}
+          hitSlop={4}
+          style={styles.actionBtn}
         >
           <Ionicons
-            name={liked ? "heart" : "heart-outline"}
-            size={17}
-            color={liked ? "#504B3A" : "#646F58"}
+            name={liked ? "thumbs-up" : "thumbs-up-outline"}
+            size={19}
+            color={liked ? "#2F9E44" : "#646F58"}
           />
           <Text style={[styles.actionText, liked && styles.actionTextLiked]}>
-            {likeCount > 0 ? `${likeCount} ` : ""}
-            {likeCount === 1 ? "Like" : "Likes"}
+            Like
           </Text>
         </Pressable>
 
-        {/* Comment Button */}
         <Pressable
           onPress={onComment ?? onPress}
-          hitSlop={6}
+          hitSlop={4}
           style={styles.actionBtn}
         >
-          <Ionicons name="chatbubble-outline" size={16} color="#646F58" />
-          <Text style={styles.actionText}>
-            {replyCount > 0 ? `${replyCount} ` : ""}
-            {replyCount === 1 ? "Comment" : "Comments"}
-          </Text>
+          <Ionicons name="chatbubble-outline" size={18} color="#646F58" />
+          <Text style={styles.actionText}>Comment</Text>
         </Pressable>
 
-        {/* Share Button */}
         <Pressable
           onPress={onShare ?? onPress}
-          hitSlop={6}
+          hitSlop={4}
           style={styles.actionBtn}
         >
-          <Ionicons name="share-social-outline" size={16} color="#646F58" />
+          <Ionicons name="arrow-redo-outline" size={19} color="#646F58" />
           <Text style={styles.actionText}>Share</Text>
         </Pressable>
       </View>
-    </Pressable>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
   card: {
-    backgroundColor: "rgba(255, 255, 255, 0.95)",
-    borderRadius: 20,
-    paddingHorizontal: 16,
-    paddingVertical: 14,
-    marginBottom: 12,
+    backgroundColor: "#FFFFFF",
+    borderRadius: 16,
+    marginBottom: 10,
     borderWidth: 1,
-    borderColor: "#E2EAE0",
-    elevation: 3,
+    borderColor: "#E5EBE2",
+    elevation: 2,
     shadowColor: "#504B3A",
-    shadowOffset: { width: 0, height: 3 },
-    shadowOpacity: 0.07,
-    shadowRadius: 8,
+    shadowOffset: { width: 0, height: 1 },
+    shadowOpacity: 0.06,
+    shadowRadius: 4,
+    overflow: "hidden",
   },
   headerRow: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
-    marginBottom: 10,
+    paddingHorizontal: 14,
+    paddingTop: 14,
+    paddingBottom: 8,
   },
   authorLeft: {
     flexDirection: "row",
     alignItems: "center",
+    flex: 1,
     gap: 10,
   },
   avatarCircle: {
-    width: 38,
-    height: 38,
-    borderRadius: 12,
-    borderWidth: 1.5,
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    borderWidth: 2,
     padding: 2,
     alignItems: "center",
     justifyContent: "center",
+    overflow: "hidden",
   },
   avatarImg: {
     width: "100%",
     height: "100%",
-    borderRadius: 8,
+    borderRadius: 18,
+  },
+  authorMetaCol: {
+    flex: 1,
   },
   nameRow: {
     flexDirection: "row",
@@ -228,111 +272,138 @@ const styles = StyleSheet.create({
     gap: 6,
   },
   authorName: {
-    fontSize: 13.5,
+    fontSize: 15,
     fontWeight: "800",
     color: "#504B3A",
+    flexShrink: 1,
   },
   youBadge: {
-    backgroundColor: "#57E165",
+    backgroundColor: "#EDF9EE",
+    borderWidth: 1,
+    borderColor: "#B7EFC0",
     paddingHorizontal: 7,
-    paddingVertical: 1.5,
+    paddingVertical: 1,
     borderRadius: 999,
   },
   youBadgeText: {
     fontSize: 10,
     fontWeight: "800",
-    color: "#504B3A",
+    color: "#2F9E44",
+  },
+  timeMetaRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    marginTop: 2,
   },
   timeText: {
-    fontSize: 11.5,
+    fontSize: 12,
     color: "#7D8570",
     fontWeight: "500",
   },
   ownerActions: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 6,
+    gap: 4,
   },
-  ownerIconBtn: {
-    width: 32,
-    height: 32,
-    borderRadius: 10,
-    backgroundColor: "#F3F6F1",
-    borderWidth: 1,
-    borderColor: "#DCE4D8",
+  subtleIconBtn: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
     alignItems: "center",
     justifyContent: "center",
+    backgroundColor: "#F6F8F4",
   },
-  deleteIconBtn: {
-    backgroundColor: "#FEF2F2",
-    borderColor: "#FECACA",
+  contentWrap: {
+    paddingHorizontal: 14,
+    paddingTop: 2,
+    paddingBottom: 12,
   },
   title: {
     fontSize: 16,
     fontWeight: "800",
     color: "#504B3A",
-    lineHeight: 21,
+    lineHeight: 22,
   },
-  bodyPreview: {
-    fontSize: 13.5,
-    color: "#646F58",
-    lineHeight: 19,
+  bodyText: {
+    fontSize: 14.5,
+    color: "#504B3A",
+    lineHeight: 21,
     marginTop: 5,
   },
-  tagPill: {
+  tagRow: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    marginTop: 10,
+    gap: 6,
+  },
+  tagChip: {
     flexDirection: "row",
     alignItems: "center",
-    alignSelf: "flex-start",
-    backgroundColor: "#EDF5EC",
-    borderColor: "#D4E3D1",
+    backgroundColor: "#EEFBF0",
+    borderColor: "#CDEFD2",
     borderWidth: 1,
     borderRadius: 999,
     paddingHorizontal: 10,
-    paddingVertical: 3,
-    marginTop: 9,
+    paddingVertical: 4,
     gap: 4,
   },
   tagText: {
-    fontSize: 11.5,
+    fontSize: 12,
     fontWeight: "700",
-    color: "#646F58",
+    color: "#2F9E44",
+  },
+  engagementRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    paddingHorizontal: 14,
+    paddingBottom: 10,
+  },
+  reactionsSummary: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+  },
+  reactionBubble: {
+    width: 20,
+    height: 20,
+    borderRadius: 10,
+    backgroundColor: "#57E165",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  engagementText: {
+    fontSize: 12.5,
+    color: "#7D8570",
+    fontWeight: "600",
   },
   divider: {
     height: 1,
-    backgroundColor: "#E8ECE4",
-    marginTop: 12,
-    marginBottom: 10,
+    backgroundColor: "#EDF1EA",
+    marginHorizontal: 14,
   },
   actionBar: {
     flexDirection: "row",
     alignItems: "center",
-    justifyContent: "space-between",
-    gap: 8,
+    paddingHorizontal: 6,
+    paddingVertical: 4,
   },
   actionBtn: {
     flex: 1,
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
-    paddingVertical: 7,
-    paddingHorizontal: 10,
-    borderRadius: 999,
-    backgroundColor: "#F5F7F3",
-    borderWidth: 1,
-    borderColor: "#E3E9DF",
-    gap: 5,
-  },
-  actionBtnLiked: {
-    backgroundColor: "#57E165",
-    borderColor: "#46C953",
+    paddingVertical: 9,
+    borderRadius: 10,
+    gap: 6,
   },
   actionText: {
-    fontSize: 12,
+    fontSize: 13,
     fontWeight: "700",
     color: "#646F58",
   },
   actionTextLiked: {
-    color: "#504B3A",
+    color: "#2F9E44",
     fontWeight: "800",
   },
 });

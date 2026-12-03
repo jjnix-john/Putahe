@@ -1,7 +1,45 @@
+import { useEffect, useState } from "react";
 import { Tabs } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
+import { useAuth } from "@/stores/AuthContext";
+import {
+  getNotifications,
+  getThreads,
+  subscribeForumUnreadCount,
+} from "@/lib/forum";
 
 export default function TabLayout() {
+  const { session } = useAuth();
+  const [forumUnread, setForumUnread] = useState(0);
+
+  useEffect(() => {
+    const unsubscribe = subscribeForumUnreadCount(setForumUnread);
+    return unsubscribe;
+  }, []);
+
+  useEffect(() => {
+    const uid = session?.user.id;
+    if (!uid) return;
+    let cancelled = false;
+    (async () => {
+      try {
+        const threads = await getThreads(uid);
+        const ownPosts = threads.filter((p) => p.author_id === uid);
+        const notifs = await getNotifications(uid, ownPosts);
+        if (!cancelled) {
+          setForumUnread(notifs.filter((n) => !n.is_read).length);
+        }
+      } catch {
+        // non-fatal
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [session?.user.id]);
+
+  const badgeCount = session?.user.id ? forumUnread : 0;
+
   return (
     <Tabs
       screenOptions={{
@@ -93,6 +131,14 @@ export default function TabLayout() {
         options={{
           title: "Community",
           tabBarLabel: "Community",
+          tabBarBadge:
+            badgeCount > 0 ? (badgeCount > 9 ? "9+" : badgeCount) : undefined,
+          tabBarBadgeStyle: {
+            backgroundColor: "#57E165",
+            color: "#504B3A",
+            fontSize: 10,
+            fontWeight: "800",
+          },
           tabBarIcon: ({ focused }) => (
             <Ionicons
               name={focused ? "people" : "people-outline"}

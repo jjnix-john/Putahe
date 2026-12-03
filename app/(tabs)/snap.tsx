@@ -89,7 +89,10 @@ export default function SnapScreen() {
       });
     } catch (e: unknown) {
       const rawMsg = e instanceof Error ? e.message : "Unknown error";
-      if (rawMsg === "SUPABASE_NOT_CONFIGURED") {
+      if (
+        rawMsg === "SUPABASE_NOT_CONFIGURED" ||
+        rawMsg === "SNAP_SERVICE_UNAVAILABLE"
+      ) {
         setState({ status: "not_configured" });
       } else {
         setState({
@@ -217,8 +220,8 @@ export default function SnapScreen() {
             <CompanionReaction
               mood="curious"
               size={120}
-              title="AI Vision not configured yet"
-              subtitle="Add your Supabase credentials to .env.local to enable dish identification."
+              title="AI Vision not deployed yet"
+              subtitle="Deploy the identify-dish Supabase Edge Function and set your GEMINI_API_KEY (or OPENROUTER_API_KEY) secret in Supabase to enable live dish reverse-engineering."
             />
             <Pressable
               className="mt-5 bg-malachite rounded-xl px-6 py-3 active:opacity-80"

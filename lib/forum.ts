@@ -18,6 +18,54 @@ import type {
 
 const LOCAL_LIKES_KEY = "forum_local_likes";
 const LOCAL_NOTIFS_KEY = "forum_local_notifications";
+const LOCAL_READ_IDS_KEY = "forum_local_read_notif_ids";
+
+// Lightweight listener so the Community tab badge & header bell stay synced
+type UnreadListener = (count: number) => void;
+const unreadListeners = new Set<UnreadListener>();
+
+export function subscribeForumUnreadCount(
+  listener: UnreadListener
+): () => void {
+  unreadListeners.add(listener);
+  return () => {
+    unreadListeners.delete(listener);
+  };
+}
+
+export function emitForumUnreadCount(count: number): void {
+  for (const listener of unreadListeners) {
+    listener(Math.max(0, count));
+  }
+}
+
+async function getLocalReadIds(): Promise<Set<string>> {
+  try {
+    const db = await getDb();
+    const row = await db.getFirstAsync<{ value: string }>(
+      "SELECT value FROM db_meta WHERE key = ?",
+      [LOCAL_READ_IDS_KEY]
+    );
+    if (row?.value) {
+      return new Set<string>(JSON.parse(row.value) as string[]);
+    }
+  } catch {
+    // ignore
+  }
+  return new Set<string>();
+}
+
+async function saveLocalReadIds(ids: Set<string>): Promise<void> {
+  try {
+    const db = await getDb();
+    await db.runAsync(
+      "INSERT OR REPLACE INTO db_meta (key, value) VALUES (?, ?)",
+      [LOCAL_READ_IDS_KEY, JSON.stringify([...ids].slice(-200))]
+    );
+  } catch {
+    // ignore
+  }
+}
 
 interface LocalLikesMap {
   // postId -> array of userIds who liked it locally
@@ -650,24 +698,69 @@ export async function getNotifications(
     }
   }
 
+  const readIds = await getLocalReadIds();
   const map = new Map<string, ForumNotification>();
   for (const n of [...remoteList, ...localList, ...replyNotifs]) {
     const key = `${n.type}-${n.post_id}-${n.actor_id}-${n.preview ?? ""}`;
     if (!map.has(key)) {
-      map.set(key, n);
+      map.set(key, {
+        ...n,
+        is_read: n.is_read || readIds.has(n.id) || readIds.has(key),
+      });
     }
   }
 
-  return [...map.values()].sort(
+  const sorted = [...map.values()].sort(
     (a, b) =>
       new Date(b.created_at).getTime() - new Date(a.created_at).getTime()
   );
+
+  emitForumUnreadCount(sorted.filter((n) => !n.is_read).length);
+  return sorted;
 }
 
-export async function markAllNotificationsRead(userId: string): Promise<void> {
+export async function markNotificationRead(
+  notification: ForumNotification,
+  userId: string
+): Promise<void> {
+  const key = `${notification.type}-${notification.post_id}-${notification.actor_id}-${notification.preview ?? ""}`;
+  const readIds = await getLocalReadIds();
+  readIds.add(notification.id);
+  readIds.add(key);
+  await saveLocalReadIds(readIds);
+
   const local = await getLocalNotifications();
+  const updated = local.map((n) =>
+    n.id === notification.id ? { ...n, is_read: true } : n
+  );
+  await saveLocalNotifications(updated);
+
+  try {
+    await supabase
+      .from("forum_notifications")
+      .update({ is_read: true })
+      .eq("id", notification.id)
+      .eq("recipient_id", userId);
+  } catch {
+    // ignore if synthetic or local-only ID
+  }
+}
+
+export async function markAllNotificationsRead(
+  userId: string,
+  currentNotifications: ForumNotification[] = []
+): Promise<void> {
+  const readIds = await getLocalReadIds();
+  const local = await getLocalNotifications();
+  for (const n of [...local, ...currentNotifications]) {
+    readIds.add(n.id);
+    readIds.add(`${n.type}-${n.post_id}-${n.actor_id}-${n.preview ?? ""}`);
+  }
+  await saveLocalReadIds(readIds);
+
   const updated = local.map((n) => ({ ...n, is_read: true }));
   await saveLocalNotifications(updated);
+  emitForumUnreadCount(0);
 
   try {
     await supabase
@@ -681,6 +774,7 @@ export async function markAllNotificationsRead(userId: string): Promise<void> {
 
 export async function clearAllNotifications(userId: string): Promise<void> {
   await saveLocalNotifications([]);
+  emitForumUnreadCount(0);
   try {
     await supabase
       .from("forum_notifications")

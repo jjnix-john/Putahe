@@ -14,7 +14,7 @@
 
 ---
 
-## Overview
+## Overviewc
 
 **Putahe** (*Filipino for "dish" or "entree"*) is a cross-platform mobile and web culinary companion built with **Expo (React Native)**, **Expo Router**, **SQLite**, and **Supabase**. It empowers home cooks to discover 660+ curated Filipino and international recipes, reverse-engineer dishes from photos using AI Vision, match recipes against leftover pantry ingredients, and connect with fellow chefs in a moderated real-time community forum—all guided by an interactive **Cooking Companion**.
 

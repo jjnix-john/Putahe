@@ -12,15 +12,13 @@ import {
   TextInput,
   View,
 } from "react-native";
-import { router, Stack } from "expo-router";
+import { router, Stack, useFocusEffect } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
 import { useAuth } from "@/stores/AuthContext";
 import {
-  clearAllNotifications,
   deletePost,
   getNotifications,
   getThreads,
-  markAllNotificationsRead,
   reportForumContent,
   shareForumPost,
   togglePostLike,
@@ -35,18 +33,7 @@ import { SystemBackground } from "@/components/SystemBackground";
 import type { ForumNotification, ForumPost } from "@/types/index";
 import type { RealtimeChannel } from "@supabase/supabase-js";
 
-type ForumSectionTab = "feed" | "profile" | "notifications";
-
-function formatRelativeTime(isoString: string): string {
-  const diff = Date.now() - new Date(isoString).getTime();
-  const mins = Math.floor(diff / 60_000);
-  if (mins < 1) return "just now";
-  if (mins < 60) return `${mins}m ago`;
-  const hours = Math.floor(mins / 60);
-  if (hours < 24) return `${hours}h ago`;
-  const days = Math.floor(hours / 24);
-  return `${days}d ago`;
-}
+type ForumSectionTab = "feed" | "profile";
 
 export default function ForumScreen() {
   const {
@@ -108,6 +95,14 @@ export default function ForumScreen() {
     [userId]
   );
 
+  useFocusEffect(
+    useCallback(() => {
+      if (session && userId) {
+        loadAllForumData(true);
+      }
+    }, [session, userId, loadAllForumData])
+  );
+
   useEffect(() => {
     if (!session || !userId) return;
     let cancelled = false;
@@ -141,16 +136,22 @@ export default function ForumScreen() {
       .on(
         "postgres_changes",
         { event: "*", schema: "public", table: "forum_posts" },
-        () => {
-          loadAllForumData(true);
-        }
+        () => loadAllForumData(true)
       )
       .on(
         "postgres_changes",
         { event: "*", schema: "public", table: "forum_replies" },
-        () => {
-          loadAllForumData(true);
-        }
+        () => loadAllForumData(true)
+      )
+      .on(
+        "postgres_changes",
+        { event: "*", schema: "public", table: "forum_likes" },
+        () => loadAllForumData(true)
+      )
+      .on(
+        "postgres_changes",
+        { event: "*", schema: "public", table: "forum_notifications" },
+        () => loadAllForumData(true)
       )
       .subscribe();
 
@@ -188,6 +189,11 @@ export default function ForumScreen() {
 
   const unreadCount = useMemo(
     () => notifications.filter((n) => !n.is_read).length,
+    [notifications]
+  );
+
+  const latestUnread = useMemo(
+    () => notifications.find((n) => !n.is_read) ?? null,
     [notifications]
   );
 
@@ -316,33 +322,6 @@ export default function ForumScreen() {
     );
   }
 
-  async function handleSelectTab(tab: ForumSectionTab) {
-    setActiveTab(tab);
-    if (tab === "notifications" && userId && unreadCount > 0) {
-      await markAllNotificationsRead(userId);
-      setNotifications((prev) => prev.map((n) => ({ ...n, is_read: true })));
-    }
-  }
-
-  function handleClearNotifications() {
-    if (!userId) return;
-    Alert.alert(
-      "Clear Notifications",
-      "Are you sure you want to clear all activity notifications?",
-      [
-        { text: "Cancel", style: "cancel" },
-        {
-          text: "Clear All",
-          style: "destructive",
-          onPress: async () => {
-            await clearAllNotifications(userId);
-            setNotifications([]);
-          },
-        },
-      ]
-    );
-  }
-
   function handleConfirmDeleteAccount() {
     Alert.alert(
       "Delete Account & Data",
@@ -382,10 +361,17 @@ export default function ForumScreen() {
     }
   }
 
+  function openComposer(presetTag?: string) {
+    router.push({
+      pathname: "/forum/new",
+      params: presetTag ? { presetTag } : undefined,
+    });
+  }
+
   if (authLoading || !session) {
     return (
       <SystemBackground>
-        <View className="flex-1 items-center justify-center">
+        <View style={styles.centerBox}>
           <ActivityIndicator size="large" color="#57E165" />
         </View>
       </SystemBackground>
@@ -399,17 +385,15 @@ export default function ForumScreen() {
           title: "Community",
           headerRight: () => (
             <View style={styles.headerRightRow}>
-              {/* Header Notification Bell Shortcut */}
+              {/* Separate Dedicated Forums Notification Bell */}
               <Pressable
-                onPress={() => handleSelectTab("notifications")}
+                onPress={() => router.push("/forum/notifications")}
                 style={styles.bellHeaderBtn}
                 hitSlop={8}
               >
                 <Ionicons
                   name={
-                    activeTab === "notifications"
-                      ? "notifications"
-                      : "notifications-outline"
+                    unreadCount > 0 ? "notifications" : "notifications-outline"
                   }
                   size={20}
                   color="#504B3A"
@@ -439,97 +423,60 @@ export default function ForumScreen() {
 
       <SystemBackground>
         <View style={styles.root}>
-          {/* 3-Module Segmented Navigation Bar: Feed | My Profile | Notifications */}
-          <View style={styles.moduleNavWrapper}>
-            <View style={styles.moduleNav}>
-              <Pressable
-                onPress={() => handleSelectTab("feed")}
+          {/* Facebook-style Clean Top Sub-Tab Bar: Feed | My Profile */}
+          <View style={styles.socialTabBar}>
+            <Pressable
+              onPress={() => setActiveTab("feed")}
+              style={[
+                styles.socialTab,
+                activeTab === "feed" && styles.socialTabActive,
+              ]}
+            >
+              <Ionicons
+                name={activeTab === "feed" ? "newspaper" : "newspaper-outline"}
+                size={17}
+                color={activeTab === "feed" ? "#2F9E44" : "#7D8570"}
+              />
+              <Text
                 style={[
-                  styles.moduleTab,
-                  activeTab === "feed" && styles.moduleTabActive,
+                  styles.socialTabText,
+                  activeTab === "feed" && styles.socialTabTextActive,
                 ]}
               >
-                <Ionicons
-                  name="globe-outline"
-                  size={15}
-                  color={activeTab === "feed" ? "#504B3A" : "#646F58"}
-                />
-                <Text
-                  style={[
-                    styles.moduleTabText,
-                    activeTab === "feed" && styles.moduleTabTextActive,
-                  ]}
-                >
-                  Feed
-                </Text>
-              </Pressable>
+                News Feed
+              </Text>
+            </Pressable>
 
-              <Pressable
-                onPress={() => handleSelectTab("profile")}
+            <Pressable
+              onPress={() => setActiveTab("profile")}
+              style={[
+                styles.socialTab,
+                activeTab === "profile" && styles.socialTabActive,
+              ]}
+            >
+              <Ionicons
+                name={
+                  activeTab === "profile"
+                    ? "person-circle"
+                    : "person-circle-outline"
+                }
+                size={18}
+                color={activeTab === "profile" ? "#2F9E44" : "#7D8570"}
+              />
+              <Text
                 style={[
-                  styles.moduleTab,
-                  activeTab === "profile" && styles.moduleTabActive,
+                  styles.socialTabText,
+                  activeTab === "profile" && styles.socialTabTextActive,
                 ]}
               >
-                <Ionicons
-                  name="person-outline"
-                  size={15}
-                  color={activeTab === "profile" ? "#504B3A" : "#646F58"}
-                />
-                <Text
-                  style={[
-                    styles.moduleTabText,
-                    activeTab === "profile" && styles.moduleTabTextActive,
-                  ]}
-                >
-                  My Profile ({myPosts.length})
-                </Text>
-              </Pressable>
-
-              <Pressable
-                onPress={() => handleSelectTab("notifications")}
-                style={[
-                  styles.moduleTab,
-                  activeTab === "notifications" && styles.moduleTabActive,
-                ]}
-              >
-                <Ionicons
-                  name="notifications-outline"
-                  size={15}
-                  color={activeTab === "notifications" ? "#504B3A" : "#646F58"}
-                />
-                <Text
-                  style={[
-                    styles.moduleTabText,
-                    activeTab === "notifications" && styles.moduleTabTextActive,
-                  ]}
-                >
-                  Alerts
-                </Text>
-                {unreadCount > 0 && (
-                  <View style={styles.tabUnreadDot}>
-                    <Text style={styles.tabUnreadText}>{unreadCount}</Text>
-                  </View>
-                )}
-              </Pressable>
-            </View>
+                My Profile ({myPosts.length})
+              </Text>
+            </Pressable>
           </View>
 
-          {/* ─── MODULE 1: COMMUNITY FEED ───────────────────────────────────── */}
+          {/* ─── MODULE 1: FACEBOOK-STYLE NEWS FEED ─────────────────────────── */}
           {activeTab === "feed" && (
             <View style={styles.flexOne}>
-              <View style={styles.newThreadBar}>
-                <Pressable
-                  style={styles.newThreadBtn}
-                  onPress={() => router.push("/forum/new")}
-                >
-                  <Ionicons name="create-outline" size={18} color="#504B3A" />
-                  <Text style={styles.newThreadBtnText}>
-                    Start a New Discussion
-                  </Text>
-                </Pressable>
-              </View>
-
               {loading ? (
                 <View style={styles.centerBox}>
                   <ActivityIndicator size="large" color="#57E165" />
@@ -540,7 +487,7 @@ export default function ForumScreen() {
                     <CompanionReaction
                       mood="sad"
                       size={110}
-                      title="Couldn't load community threads"
+                      title="Couldn't load community feed"
                       subtitle={error}
                     />
                     <Pressable
@@ -551,22 +498,11 @@ export default function ForumScreen() {
                     </Pressable>
                   </View>
                 </View>
-              ) : threads.length === 0 ? (
-                <View style={styles.centerBox}>
-                  <View style={styles.stateCard}>
-                    <CompanionReaction
-                      mood="curious"
-                      size={120}
-                      title="No discussions yet"
-                      subtitle="Be the first to share a recipe tip or question with the community!"
-                    />
-                  </View>
-                </View>
               ) : (
                 <FlatList
                   data={threads}
                   keyExtractor={(item) => item.id}
-                  contentContainerStyle={styles.listPadding}
+                  contentContainerStyle={styles.feedPadding}
                   showsVerticalScrollIndicator={false}
                   refreshControl={
                     <RefreshControl
@@ -577,6 +513,149 @@ export default function ForumScreen() {
                         loadAllForumData(true);
                       }}
                     />
+                  }
+                  ListHeaderComponent={
+                    <View>
+                      {/* Separate Live Forum Notification Strip (when unread > 0) */}
+                      {unreadCount > 0 && latestUnread && (
+                        <Pressable
+                          onPress={() => router.push("/forum/notifications")}
+                          style={styles.notifAlertStrip}
+                        >
+                          <View style={styles.notifAlertIcon}>
+                            <Ionicons
+                              name="notifications"
+                              size={16}
+                              color="#504B3A"
+                            />
+                          </View>
+                          <View style={styles.notifAlertTextCol}>
+                            <Text
+                              style={styles.notifAlertTitle}
+                              numberOfLines={1}
+                            >
+                              {unreadCount} new forum{" "}
+                              {unreadCount === 1
+                                ? "notification"
+                                : "notifications"}
+                            </Text>
+                            <Text
+                              style={styles.notifAlertSub}
+                              numberOfLines={1}
+                            >
+                              {latestUnread.actor_name}{" "}
+                              {latestUnread.type === "like"
+                                ? "liked"
+                                : latestUnread.type === "comment"
+                                  ? "commented on"
+                                  : latestUnread.type === "share"
+                                    ? "shared"
+                                    : "posted"}{" "}
+                              &ldquo;{latestUnread.post_title}&rdquo;
+                            </Text>
+                          </View>
+                          <Ionicons
+                            name="chevron-forward"
+                            size={18}
+                            color="#504B3A"
+                          />
+                        </Pressable>
+                      )}
+
+                      {/* Facebook-style "What's on your stove?" Composer Card */}
+                      <View style={styles.composerCard}>
+                        <View style={styles.composerTopRow}>
+                          <Pressable
+                            onPress={() => setActiveTab("profile")}
+                            style={[
+                              styles.composerAvatar,
+                              {
+                                borderColor: companionOpt.accentColor,
+                                backgroundColor: companionOpt.badgeBg,
+                              },
+                            ]}
+                          >
+                            <Image
+                              source={companionOpt.image}
+                              style={styles.composerAvatarImg}
+                              resizeMode="contain"
+                            />
+                          </Pressable>
+
+                          <Pressable
+                            onPress={() => openComposer()}
+                            style={styles.composerInputPill}
+                          >
+                            <Text
+                              style={styles.composerPlaceholder}
+                              numberOfLines={1}
+                            >
+                              What&apos;s cooking today, {displayName}?
+                            </Text>
+                          </Pressable>
+                        </View>
+
+                        <View style={styles.composerDivider} />
+
+                        <View style={styles.composerQuickRow}>
+                          <Pressable
+                            onPress={() => openComposer("Kitchen Tip")}
+                            style={styles.composerQuickBtn}
+                          >
+                            <Ionicons
+                              name="bulb-outline"
+                              size={17}
+                              color="#2F9E44"
+                            />
+                            <Text style={styles.composerQuickText}>
+                              Share Tip
+                            </Text>
+                          </Pressable>
+
+                          <View style={styles.composerVertSep} />
+
+                          <Pressable
+                            onPress={() => openComposer("Recipe Question")}
+                            style={styles.composerQuickBtn}
+                          >
+                            <Ionicons
+                              name="help-circle-outline"
+                              size={17}
+                              color="#646F58"
+                            />
+                            <Text style={styles.composerQuickText}>
+                              Ask Chefs
+                            </Text>
+                          </Pressable>
+
+                          <View style={styles.composerVertSep} />
+
+                          <Pressable
+                            onPress={() => openComposer("Filipino Dish")}
+                            style={styles.composerQuickBtn}
+                          >
+                            <Ionicons
+                              name="pricetag-outline"
+                              size={16}
+                              color="#504B3A"
+                            />
+                            <Text style={styles.composerQuickText}>
+                              Tag Dish
+                            </Text>
+                          </Pressable>
+                        </View>
+                      </View>
+                    </View>
+                  }
+                  ListEmptyComponent={
+                    <View style={styles.stateCard}>
+                      <CompanionReaction
+                        mood="curious"
+                        size={115}
+                        title="No posts in the feed yet"
+                        subtitle="Be the first chef to share a recipe tip, dish story, or kitchen question!"
+                      />
+                    </View>
                   }
                   renderItem={({ item }) => (
                     <ThreadCard
@@ -618,12 +697,12 @@ export default function ForumScreen() {
             </View>
           )}
 
-          {/* ─── MODULE 2: OWN PROFILE SECTION (MANAGE OWN POSTS) ──────────── */}
+          {/* ─── MODULE 2: SOCIAL PROFILE SECTION (MANAGE OWN POSTS) ────────── */}
           {activeTab === "profile" && (
             <FlatList
               data={myPosts}
               keyExtractor={(item) => item.id}
-              contentContainerStyle={styles.listPadding}
+              contentContainerStyle={styles.feedPadding}
               showsVerticalScrollIndicator={false}
               refreshControl={
                 <RefreshControl
@@ -637,131 +716,130 @@ export default function ForumScreen() {
               }
               ListHeaderComponent={
                 <View>
-                  {/* Chef Profile Header Card */}
+                  {/* Facebook-style Cover + Overlapping Avatar Profile Card */}
                   <View style={styles.profileCard}>
-                    <View style={styles.profileTopRow}>
-                      <View
-                        style={[
-                          styles.profileAvatarFrame,
-                          {
-                            borderColor: companionOpt.accentColor,
-                            backgroundColor: companionOpt.badgeBg,
-                          },
-                        ]}
+                    <View style={styles.profileCover}>
+                      <View style={styles.profileCoverAccent} />
+                      <Pressable
+                        onPress={() => router.push("/forum/notifications")}
+                        style={styles.coverNotifBtn}
                       >
-                        <Image
-                          source={companionOpt.image}
-                          style={styles.profileAvatarImg}
-                          resizeMode="contain"
+                        <Ionicons
+                          name="notifications-outline"
+                          size={16}
+                          color="#FFFFFF"
                         />
-                      </View>
-                      <View style={styles.profileInfoCol}>
-                        <View style={styles.profileBadge}>
-                          <Ionicons
-                            name="restaurant"
-                            size={11}
-                            color="#504B3A"
+                        <Text style={styles.coverNotifText}>
+                          Notifications{unreadCount > 0 ? ` (${unreadCount})` : ""}
+                        </Text>
+                      </Pressable>
+                    </View>
+
+                    <View style={styles.profileBody}>
+                      <View style={styles.profileAvatarRow}>
+                        <View
+                          style={[
+                            styles.profileAvatarFrame,
+                            {
+                              borderColor: "#FFFFFF",
+                              backgroundColor: companionOpt.badgeBg,
+                            },
+                          ]}
+                        >
+                          <Image
+                            source={companionOpt.image}
+                            style={styles.profileAvatarImg}
+                            resizeMode="contain"
                           />
-                          <Text style={styles.profileBadgeText}>
-                            {companionOpt.defaultTitle}
+                        </View>
+
+                        <View style={styles.profileActionRow}>
+                          <Pressable
+                            style={styles.profilePrimaryBtn}
+                            onPress={() => openComposer()}
+                          >
+                            <Ionicons name="add" size={17} color="#504B3A" />
+                            <Text style={styles.profilePrimaryBtnText}>
+                              New Post
+                            </Text>
+                          </Pressable>
+
+                          <Pressable
+                            onPress={() =>
+                              router.push("/(auth)/companion-setup")
+                            }
+                            style={styles.profileSecondaryBtn}
+                          >
+                            <Ionicons
+                              name="color-wand-outline"
+                              size={16}
+                              color="#504B3A"
+                            />
+                            <Text style={styles.profileSecondaryBtnText}>
+                              Chef
+                            </Text>
+                          </Pressable>
+                        </View>
+                      </View>
+
+                      <Text style={styles.profileName}>Chef {displayName}</Text>
+                      <Text style={styles.profileBio}>
+                        {companionOpt.defaultTitle} · {companionOpt.specialty}
+                      </Text>
+
+                      {/* Profile Stats Strip */}
+                      <View style={styles.statsRow}>
+                        <View style={styles.statBox}>
+                          <Text style={styles.statValue}>
+                            {myStats.postCount}
+                          </Text>
+                          <Text style={styles.statLabel}>Posts</Text>
+                        </View>
+                        <View style={styles.statDivider} />
+                        <View style={styles.statBox}>
+                          <Text style={styles.statValue}>
+                            {myStats.totalLikes}
+                          </Text>
+                          <Text style={styles.statLabel}>Likes</Text>
+                        </View>
+                        <View style={styles.statDivider} />
+                        <View style={styles.statBox}>
+                          <Text style={styles.statValue}>
+                            {myStats.totalComments}
+                          </Text>
+                          <Text style={styles.statLabel}>Comments</Text>
+                        </View>
+                      </View>
+
+                      {/* Privacy & Account Data Deletion Controls */}
+                      <View style={styles.privacySection}>
+                        <View style={styles.privacyTextCol}>
+                          <Text style={styles.privacyTitle}>
+                            Privacy & Data Control
+                          </Text>
+                          <Text style={styles.privacySubtitle}>
+                            Permanently delete your account, posts, and data.
                           </Text>
                         </View>
-                        <Text style={styles.profileName}>
-                          Chef {displayName}
-                        </Text>
-                        <Text style={styles.profileEmail} numberOfLines={1}>
-                          {session.user.email}
-                        </Text>
+                        <Pressable
+                          onPress={handleConfirmDeleteAccount}
+                          disabled={deletingAccount}
+                          style={styles.deleteAccountBtn}
+                        >
+                          <Ionicons
+                            name="trash-outline"
+                            size={14}
+                            color="#B91C1C"
+                          />
+                          <Text style={styles.deleteAccountBtnText}>
+                            {deletingAccount ? "Deleting…" : "Delete"}
+                          </Text>
+                        </Pressable>
                       </View>
-                      <Pressable
-                        onPress={() => router.push("/(auth)/companion-setup")}
-                        style={styles.editCompanionBtn}
-                      >
-                        <Ionicons
-                          name="color-wand-outline"
-                          size={16}
-                          color="#504B3A"
-                        />
-                      </Pressable>
-                    </View>
-
-                    {/* Profile Stats Row */}
-                    <View style={styles.statsRow}>
-                      <View style={styles.statBox}>
-                        <Text style={styles.statValue}>
-                          {myStats.postCount}
-                        </Text>
-                        <Text style={styles.statLabel}>My Posts</Text>
-                      </View>
-                      <View style={styles.statDivider} />
-                      <View style={styles.statBox}>
-                        <Text style={styles.statValue}>
-                          {myStats.totalLikes}
-                        </Text>
-                        <Text style={styles.statLabel}>Likes Earned</Text>
-                      </View>
-                      <View style={styles.statDivider} />
-                      <View style={styles.statBox}>
-                        <Text style={styles.statValue}>
-                          {myStats.totalComments}
-                        </Text>
-                        <Text style={styles.statLabel}>Comments</Text>
-                      </View>
-                    </View>
-
-                    {/* Quick Create Post Button inside Profile */}
-                    <Pressable
-                      style={styles.profileCreateBtn}
-                      onPress={() => router.push("/forum/new")}
-                    >
-                      <Ionicons
-                        name="add-circle-outline"
-                        size={18}
-                        color="#504B3A"
-                      />
-                      <Text style={styles.profileCreateBtnText}>
-                        Create New Post
-                      </Text>
-                    </Pressable>
-
-                    {/* Privacy & Account Data Deletion Controls */}
-                    <View style={styles.privacySection}>
-                      <View style={styles.privacyTextCol}>
-                        <Text style={styles.privacyTitle}>
-                          Privacy & Data Control
-                        </Text>
-                        <Text style={styles.privacySubtitle}>
-                          Permanently delete your account, forum posts, and
-                          personal data.
-                        </Text>
-                      </View>
-                      <Pressable
-                        onPress={handleConfirmDeleteAccount}
-                        disabled={deletingAccount}
-                        style={styles.deleteAccountBtn}
-                      >
-                        <Ionicons
-                          name="trash-outline"
-                          size={14}
-                          color="#B91C1C"
-                        />
-                        <Text style={styles.deleteAccountBtnText}>
-                          {deletingAccount ? "Deleting…" : "Delete Account"}
-                        </Text>
-                      </Pressable>
                     </View>
                   </View>
 
-                  <View style={styles.sectionHeadingPill}>
-                    <Ionicons
-                      name="settings-outline"
-                      size={14}
-                      color="#504B3A"
-                    />
-                    <Text style={styles.sectionHeadingText}>
-                      Manage Your Posts ({myPosts.length})
-                    </Text>
-                  </View>
+                  <Text style={styles.postsHeading}>Your Posts</Text>
                 </View>
               }
               ListEmptyComponent={
@@ -798,133 +876,6 @@ export default function ForumScreen() {
               )}
             />
           )}
-
-          {/* ─── MODULE 3: NOTIFICATIONS MODULE ────────────────────────────── */}
-          {activeTab === "notifications" && (
-            <FlatList
-              data={notifications}
-              keyExtractor={(item) => item.id}
-              contentContainerStyle={styles.listPadding}
-              showsVerticalScrollIndicator={false}
-              refreshControl={
-                <RefreshControl
-                  refreshing={refreshing}
-                  tintColor="#57E165"
-                  onRefresh={() => {
-                    setRefreshing(true);
-                    loadAllForumData(true);
-                  }}
-                />
-              }
-              ListHeaderComponent={
-                <View style={styles.notifHeaderRow}>
-                  <View style={styles.sectionHeadingPill}>
-                    <Ionicons
-                      name="notifications-outline"
-                      size={15}
-                      color="#504B3A"
-                    />
-                    <Text style={styles.sectionHeadingText}>
-                      Activity & Notifications ({notifications.length})
-                    </Text>
-                  </View>
-                  {notifications.length > 0 && (
-                    <Pressable
-                      onPress={handleClearNotifications}
-                      style={styles.clearNotifsBtn}
-                    >
-                      <Text style={styles.clearNotifsText}>Clear All</Text>
-                    </Pressable>
-                  )}
-                </View>
-              }
-              ListEmptyComponent={
-                <View style={styles.stateCard}>
-                  <CompanionReaction
-                    mood="happy"
-                    size={115}
-                    title="All caught up!"
-                    subtitle="When community chefs like, comment on, or share your posts, you'll see alerts right here."
-                  />
-                </View>
-              }
-              renderItem={({ item }) => {
-                const iconName =
-                  item.type === "like"
-                    ? "heart"
-                    : item.type === "comment"
-                      ? "chatbubble"
-                      : item.type === "share"
-                        ? "share-social"
-                        : "sparkles";
-
-                const actionLabel =
-                  item.type === "like"
-                    ? "liked a post"
-                    : item.type === "comment"
-                      ? "commented on"
-                      : item.type === "share"
-                        ? "shared"
-                        : "published";
-
-                return (
-                  <Pressable
-                    onPress={() =>
-                      router.push({
-                        pathname: "/forum/[id]",
-                        params: { id: item.post_id },
-                      })
-                    }
-                    style={[
-                      styles.notifCard,
-                      !item.is_read && styles.notifCardUnread,
-                    ]}
-                  >
-                    <View
-                      style={[
-                        styles.notifIconCircle,
-                        item.type === "like"
-                          ? { backgroundColor: "#57E165" }
-                          : item.type === "comment"
-                            ? { backgroundColor: "#EDF5EC" }
-                            : { backgroundColor: "#F3F5F0" },
-                      ]}
-                    >
-                      <Ionicons
-                        name={iconName}
-                        size={17}
-                        color={item.type === "like" ? "#504B3A" : "#646F58"}
-                      />
-                    </View>
-
-                    <View style={styles.notifBodyCol}>
-                      <Text style={styles.notifHeadline}>
-                        <Text style={styles.notifActor}>{item.actor_name}</Text>{" "}
-                        {actionLabel}{" "}
-                        <Text style={styles.notifPostTitle}>
-                          &ldquo;{item.post_title}&rdquo;
-                        </Text>
-                      </Text>
-                      {item.preview ? (
-                        <Text style={styles.notifPreview} numberOfLines={2}>
-                          {item.preview}
-                        </Text>
-                      ) : null}
-                      <Text style={styles.notifTime}>
-                        {formatRelativeTime(item.created_at)}
-                      </Text>
-                    </View>
-
-                    <Ionicons
-                      name="chevron-forward"
-                      size={16}
-                      color="#7D8570"
-                    />
-                  </Pressable>
-                );
-              }}
-            />
-          )}
         </View>
 
         {/* Edit Own Post Modal */}
@@ -937,13 +888,13 @@ export default function ForumScreen() {
           <View style={styles.modalBackdrop}>
             <View style={styles.modalCard}>
               <View style={styles.modalHeader}>
-                <Text style={styles.modalTitle}>Edit Your Post</Text>
+                <Text style={styles.modalTitle}>Edit Post</Text>
                 <Pressable onPress={() => setEditingPost(null)} hitSlop={8}>
                   <Ionicons name="close-circle" size={24} color="#7D8570" />
                 </Pressable>
               </View>
 
-              <Text style={styles.inputLabel}>Title</Text>
+              <Text style={styles.inputLabel}>Headline</Text>
               <TextInput
                 style={styles.modalInput}
                 value={editTitle}
@@ -953,7 +904,7 @@ export default function ForumScreen() {
                 maxLength={120}
               />
 
-              <Text style={styles.inputLabel}>Body</Text>
+              <Text style={styles.inputLabel}>Post Content</Text>
               <TextInput
                 style={[styles.modalInput, styles.modalTextarea]}
                 value={editBody}
@@ -1018,27 +969,29 @@ const styles = StyleSheet.create({
     width: 36,
     height: 36,
     borderRadius: 18,
-    backgroundColor: "#EDF5EC",
+    backgroundColor: "#EEFBF0",
+    borderWidth: 1,
+    borderColor: "#CDEFD2",
     alignItems: "center",
     justifyContent: "center",
     position: "relative",
   },
   bellBadge: {
     position: "absolute",
-    top: -2,
-    right: -2,
-    minWidth: 16,
-    height: 16,
-    borderRadius: 8,
+    top: -3,
+    right: -3,
+    minWidth: 18,
+    height: 18,
+    borderRadius: 9,
     backgroundColor: "#57E165",
     borderWidth: 1.5,
     borderColor: "#FFFFFF",
     alignItems: "center",
     justifyContent: "center",
-    paddingHorizontal: 3,
+    paddingHorizontal: 4,
   },
   bellBadgeText: {
-    fontSize: 9.5,
+    fontSize: 10,
     fontWeight: "800",
     color: "#504B3A",
   },
@@ -1055,84 +1008,149 @@ const styles = StyleSheet.create({
     fontWeight: "800",
     color: "#646F58",
   },
-  moduleNavWrapper: {
-    backgroundColor: "rgba(255, 255, 255, 0.92)",
-    paddingHorizontal: 14,
-    paddingVertical: 10,
-    borderBottomWidth: 1,
-    borderBottomColor: "#E2EAE0",
-  },
-  moduleNav: {
+  socialTabBar: {
     flexDirection: "row",
-    backgroundColor: "#EFF3EC",
-    borderRadius: 999,
-    padding: 4,
-    borderWidth: 1,
-    borderColor: "#DCE4D8",
+    backgroundColor: "#FFFFFF",
+    borderBottomWidth: 1,
+    borderBottomColor: "#E4EAE0",
   },
-  moduleTab: {
+  socialTab: {
     flex: 1,
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
-    paddingVertical: 8,
-    paddingHorizontal: 8,
-    borderRadius: 999,
-    gap: 5,
+    paddingVertical: 12,
+    gap: 6,
+    borderBottomWidth: 2.5,
+    borderBottomColor: "transparent",
   },
-  moduleTabActive: {
-    backgroundColor: "#57E165",
-    elevation: 2,
+  socialTabActive: {
+    borderBottomColor: "#57E165",
   },
-  moduleTabText: {
-    fontSize: 12,
+  socialTabText: {
+    fontSize: 13.5,
     fontWeight: "700",
-    color: "#646F58",
+    color: "#7D8570",
   },
-  moduleTabTextActive: {
+  socialTabTextActive: {
     color: "#504B3A",
     fontWeight: "800",
   },
-  tabUnreadDot: {
-    backgroundColor: "#504B3A",
-    borderRadius: 999,
-    minWidth: 17,
-    height: 17,
-    paddingHorizontal: 4,
+  feedPadding: {
+    paddingHorizontal: 12,
+    paddingTop: 12,
+    paddingBottom: 32,
+  },
+  notifAlertStrip: {
+    flexDirection: "row",
+    alignItems: "center",
+    backgroundColor: "#EEFBF0",
+    borderWidth: 1,
+    borderColor: "#B7EFC0",
+    borderRadius: 14,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    marginBottom: 10,
+    gap: 10,
+  },
+  notifAlertIcon: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    backgroundColor: "#57E165",
     alignItems: "center",
     justifyContent: "center",
   },
-  tabUnreadText: {
-    color: "#FFFFFF",
-    fontSize: 10,
+  notifAlertTextCol: {
+    flex: 1,
+  },
+  notifAlertTitle: {
+    fontSize: 13,
     fontWeight: "800",
+    color: "#504B3A",
   },
-  newThreadBar: {
-    backgroundColor: "rgba(255, 255, 255, 0.88)",
+  notifAlertSub: {
+    fontSize: 12,
+    color: "#646F58",
+    marginTop: 1,
+  },
+  composerCard: {
+    backgroundColor: "#FFFFFF",
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: "#E5EBE2",
+    marginBottom: 12,
+    elevation: 2,
+    shadowColor: "#504B3A",
+    shadowOffset: { width: 0, height: 1 },
+    shadowOpacity: 0.05,
+    shadowRadius: 4,
+    overflow: "hidden",
+  },
+  composerTopRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    gap: 10,
+  },
+  composerAvatar: {
+    width: 42,
+    height: 42,
+    borderRadius: 21,
+    borderWidth: 2,
+    padding: 2,
+    alignItems: "center",
+    justifyContent: "center",
+    overflow: "hidden",
+  },
+  composerAvatarImg: {
+    width: "100%",
+    height: "100%",
+    borderRadius: 18,
+  },
+  composerInputPill: {
+    flex: 1,
+    backgroundColor: "#F3F6F1",
+    borderRadius: 999,
     paddingHorizontal: 16,
-    paddingVertical: 10,
-    borderBottomWidth: 1,
-    borderBottomColor: "#E2EAE0",
-  },
-  newThreadBtn: {
-    backgroundColor: "#57E165",
-    borderRadius: 14,
     paddingVertical: 11,
+    borderWidth: 1,
+    borderColor: "#E4EAE0",
+  },
+  composerPlaceholder: {
+    fontSize: 14,
+    color: "#646F58",
+    fontWeight: "500",
+  },
+  composerDivider: {
+    height: 1,
+    backgroundColor: "#EEF2EB",
+    marginHorizontal: 14,
+  },
+  composerQuickRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    paddingVertical: 6,
+    paddingHorizontal: 6,
+  },
+  composerQuickBtn: {
+    flex: 1,
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
-    gap: 8,
-    borderWidth: 1,
-    borderColor: "#46C953",
+    paddingVertical: 7,
+    gap: 5,
   },
-  newThreadBtnText: {
+  composerQuickText: {
+    fontSize: 12.5,
+    fontWeight: "700",
     color: "#504B3A",
-    fontWeight: "800",
-    fontSize: 14,
   },
-  listPadding: {
-    padding: 16,
-    paddingBottom: 32,
+  composerVertSep: {
+    width: 1,
+    height: 18,
+    backgroundColor: "#E6ECE2",
   },
   centerBox: {
     flex: 1,
@@ -1141,8 +1159,8 @@ const styles = StyleSheet.create({
     paddingHorizontal: 24,
   },
   stateCard: {
-    backgroundColor: "rgba(255, 255, 255, 0.95)",
-    borderRadius: 24,
+    backgroundColor: "rgba(255, 255, 255, 0.96)",
+    borderRadius: 20,
     padding: 24,
     alignItems: "center",
     width: "100%",
@@ -1161,88 +1179,136 @@ const styles = StyleSheet.create({
     fontWeight: "800",
   },
   profileCard: {
-    backgroundColor: "rgba(255, 255, 255, 0.96)",
-    borderRadius: 24,
-    padding: 18,
+    backgroundColor: "#FFFFFF",
+    borderRadius: 18,
     borderWidth: 1,
-    borderColor: "#E2EAE0",
-    marginBottom: 16,
-    elevation: 3,
+    borderColor: "#E5EBE2",
+    marginBottom: 14,
+    overflow: "hidden",
+    elevation: 2,
   },
-  profileTopRow: {
+  profileCover: {
+    height: 86,
+    backgroundColor: "#646F58",
+    position: "relative",
+    justifyContent: "flex-start",
+    alignItems: "flex-end",
+    padding: 12,
+  },
+  profileCoverAccent: {
+    position: "absolute",
+    left: -30,
+    bottom: -40,
+    width: 180,
+    height: 120,
+    borderRadius: 60,
+    backgroundColor: "#57E165",
+    opacity: 0.25,
+  },
+  coverNotifBtn: {
     flexDirection: "row",
     alignItems: "center",
+    backgroundColor: "rgba(80, 75, 58, 0.72)",
+    paddingHorizontal: 11,
+    paddingVertical: 6,
+    borderRadius: 999,
+    gap: 5,
+  },
+  coverNotifText: {
+    color: "#FFFFFF",
+    fontSize: 12,
+    fontWeight: "700",
+  },
+  profileBody: {
+    paddingHorizontal: 16,
+    paddingBottom: 16,
+  },
+  profileAvatarRow: {
+    flexDirection: "row",
+    alignItems: "flex-end",
+    justifyContent: "space-between",
+    marginTop: -36,
+    marginBottom: 10,
   },
   profileAvatarFrame: {
-    width: 68,
-    height: 68,
-    borderRadius: 20,
-    borderWidth: 2.5,
+    width: 80,
+    height: 80,
+    borderRadius: 40,
+    borderWidth: 4,
     padding: 4,
     alignItems: "center",
     justifyContent: "center",
-    marginRight: 14,
+    elevation: 3,
+    overflow: "hidden",
   },
   profileAvatarImg: {
     width: "100%",
     height: "100%",
-    borderRadius: 14,
+    borderRadius: 34,
   },
-  profileInfoCol: {
-    flex: 1,
-  },
-  profileBadge: {
+  profileActionRow: {
     flexDirection: "row",
     alignItems: "center",
-    alignSelf: "flex-start",
-    backgroundColor: "#EDF5EC",
-    paddingHorizontal: 9,
-    paddingVertical: 3,
+    gap: 8,
+    paddingBottom: 4,
+  },
+  profilePrimaryBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    backgroundColor: "#57E165",
+    paddingHorizontal: 14,
+    paddingVertical: 8,
     borderRadius: 999,
     gap: 4,
-    marginBottom: 4,
   },
-  profileBadgeText: {
-    fontSize: 10.5,
-    fontWeight: "800",
-    color: "#646F58",
-  },
-  profileName: {
-    fontSize: 19,
+  profilePrimaryBtnText: {
+    fontSize: 13,
     fontWeight: "800",
     color: "#504B3A",
   },
-  profileEmail: {
-    fontSize: 12.5,
-    color: "#7D8570",
-    marginTop: 1,
-  },
-  editCompanionBtn: {
-    width: 38,
-    height: 38,
-    borderRadius: 19,
-    backgroundColor: "#EDF5EC",
-    borderWidth: 1,
-    borderColor: "#D4E3D1",
+  profileSecondaryBtn: {
+    flexDirection: "row",
     alignItems: "center",
-    justifyContent: "center",
+    backgroundColor: "#F2F5EF",
+    borderWidth: 1,
+    borderColor: "#DCE4D8",
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderRadius: 999,
+    gap: 4,
+  },
+  profileSecondaryBtnText: {
+    fontSize: 13,
+    fontWeight: "700",
+    color: "#504B3A",
+  },
+  profileName: {
+    fontSize: 20,
+    fontWeight: "800",
+    color: "#504B3A",
+  },
+  profileBio: {
+    fontSize: 13,
+    color: "#7D8570",
+    marginTop: 2,
+    fontWeight: "500",
   },
   statsRow: {
     flexDirection: "row",
     alignItems: "center",
     backgroundColor: "#F6F8F4",
-    borderRadius: 16,
-    paddingVertical: 12,
-    marginTop: 16,
+    borderRadius: 14,
+    paddingVertical: 11,
+    marginTop: 14,
     borderWidth: 1,
-    borderColor: "#E4EAE0",
+    borderColor: "#E6ECE2",
   },
   statBox: {
     flex: 1,
     alignItems: "center",
   },
   statValue: {
-    fontSize: 18,
+    fontSize: 17,
     fontWeight: "800",
     color: "#504B3A",
   },
@@ -1250,33 +1316,18 @@ const styles = StyleSheet.create({
     fontSize: 11.5,
     fontWeight: "600",
     color: "#7D8570",
-    marginTop: 2,
+    marginTop: 1,
   },
   statDivider: {
     width: 1,
-    height: 28,
+    height: 26,
     backgroundColor: "#DCE4D8",
-  },
-  profileCreateBtn: {
-    marginTop: 14,
-    backgroundColor: "#57E165",
-    borderRadius: 14,
-    paddingVertical: 11,
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "center",
-    gap: 6,
-  },
-  profileCreateBtnText: {
-    fontSize: 13.5,
-    fontWeight: "800",
-    color: "#504B3A",
   },
   privacySection: {
     marginTop: 14,
     paddingTop: 12,
     borderTopWidth: 1,
-    borderTopColor: "#E8ECE4",
+    borderTopColor: "#EEF2EB",
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
@@ -1302,7 +1353,7 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: "#FECACA",
     paddingHorizontal: 11,
-    paddingVertical: 7,
+    paddingVertical: 6,
     borderRadius: 999,
     gap: 4,
   },
@@ -1311,94 +1362,12 @@ const styles = StyleSheet.create({
     fontWeight: "700",
     color: "#B91C1C",
   },
-  sectionHeadingPill: {
-    flexDirection: "row",
-    alignItems: "center",
-    alignSelf: "flex-start",
-    backgroundColor: "rgba(255, 255, 255, 0.92)",
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-    borderRadius: 999,
-    borderWidth: 1,
-    borderColor: "#DCE4D8",
-    marginBottom: 12,
-    gap: 6,
-  },
-  sectionHeadingText: {
-    fontSize: 12.5,
+  postsHeading: {
+    fontSize: 15,
     fontWeight: "800",
     color: "#504B3A",
-  },
-  notifHeaderRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    marginBottom: 4,
-  },
-  clearNotifsBtn: {
-    backgroundColor: "rgba(255, 255, 255, 0.92)",
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-    borderRadius: 999,
-    borderWidth: 1,
-    borderColor: "#DCE4D8",
-    marginBottom: 12,
-  },
-  clearNotifsText: {
-    fontSize: 12,
-    fontWeight: "700",
-    color: "#646F58",
-  },
-  notifCard: {
-    flexDirection: "row",
-    alignItems: "center",
-    backgroundColor: "rgba(255, 255, 255, 0.95)",
-    borderRadius: 18,
-    padding: 14,
-    marginBottom: 10,
-    borderWidth: 1,
-    borderColor: "#E2EAE0",
-    gap: 12,
-  },
-  notifCardUnread: {
-    borderColor: "#57E165",
-    borderWidth: 1.5,
-    backgroundColor: "#F6FDF7",
-  },
-  notifIconCircle: {
-    width: 40,
-    height: 40,
-    borderRadius: 14,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  notifBodyCol: {
-    flex: 1,
-  },
-  notifHeadline: {
-    fontSize: 13.5,
-    color: "#646F58",
-    lineHeight: 19,
-  },
-  notifActor: {
-    fontWeight: "800",
-    color: "#504B3A",
-  },
-  notifPostTitle: {
-    fontWeight: "700",
-    color: "#504B3A",
-  },
-  notifPreview: {
-    fontSize: 12.5,
-    color: "#7D8570",
-    marginTop: 3,
-    fontStyle: "italic",
-  },
-  notifTime: {
-    fontSize: 11,
-    color: "#7D8570",
-    marginTop: 4,
-    fontWeight: "600",
+    marginBottom: 8,
+    marginLeft: 4,
   },
   modalBackdrop: {
     flex: 1,

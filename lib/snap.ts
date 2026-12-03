@@ -86,6 +86,12 @@ export async function identifyDish(base64: string): Promise<SnapResult> {
   }
 
   if (!response.ok) {
+    if (response.status === 404 || response.status === 503) {
+      throw new Error("SNAP_SERVICE_UNAVAILABLE");
+    }
+    if (response.status === 401) {
+      throw new Error("Please sign in to use AI dish analysis.");
+    }
     if (response.status === 429) {
       throw new Error(
         "Too many dish scans in a short time. Please wait a minute and try again."

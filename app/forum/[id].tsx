@@ -3,6 +3,7 @@ import {
   ActivityIndicator,
   Alert,
   FlatList,
+  Image,
   KeyboardAvoidingView,
   Modal,
   Platform,
@@ -26,10 +27,30 @@ import {
   shareForumPost,
   updatePost,
 } from "@/lib/forum";
+import { getCompanionOption } from "@/lib/companions";
 import { toSafeErrorMessage } from "@/lib/security";
 import { ReplyCard } from "@/components/ReplyCard";
 import { SystemBackground } from "@/components/SystemBackground";
 import type { ForumPost, ForumReply } from "@/types/index";
+
+function formatRelativeTime(isoString: string): string {
+  const diff = Date.now() - new Date(isoString).getTime();
+  const mins = Math.floor(diff / 60_000);
+  if (mins < 1) return "Just now";
+  if (mins < 60) return `${mins}m`;
+  const hours = Math.floor(mins / 60);
+  if (hours < 24) return `${hours}h`;
+  const days = Math.floor(hours / 24);
+  return `${days}d`;
+}
+
+function getFallbackAvatarId(authorId: string): string {
+  let hash = 0;
+  for (let i = 0; i < authorId.length; i++) {
+    hash = (hash * 31 + authorId.charCodeAt(i)) % 5;
+  }
+  return `companion-${(Math.abs(hash) % 5) + 1}`;
+}
 
 export default function ThreadDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -51,6 +72,7 @@ export default function ThreadDetailScreen() {
   const [savingEdit, setSavingEdit] = useState(false);
 
   const userId = session?.user.id;
+  const currentUserAvatar = getCompanionOption(companion?.iconId);
   const actorName =
     companion?.name ||
     (session?.user.user_metadata?.display_name as string | undefined) ||
@@ -73,7 +95,7 @@ export default function ThreadDetailScreen() {
         }
       } catch (e: unknown) {
         if (!cancelled) {
-          setError(toSafeErrorMessage(e, "Failed to load thread."));
+          setError(toSafeErrorMessage(e, "Failed to load post."));
         }
       } finally {
         if (!cancelled) {
@@ -209,7 +231,7 @@ export default function ThreadDetailScreen() {
       );
       setReplyBody("");
     } catch (e: unknown) {
-      setError(toSafeErrorMessage(e, "Failed to post reply."));
+      setError(toSafeErrorMessage(e, "Failed to post comment."));
     } finally {
       setSubmitting(false);
     }
@@ -237,7 +259,7 @@ export default function ThreadDetailScreen() {
                   : prev
               );
             } catch (e: unknown) {
-              setError(toSafeErrorMessage(e, "Failed to delete reply."));
+              setError(toSafeErrorMessage(e, "Failed to delete comment."));
             }
           },
         },
@@ -280,9 +302,9 @@ export default function ThreadDetailScreen() {
   if (loadingPost) {
     return (
       <>
-        <Stack.Screen options={{ title: "Thread", headerShown: true }} />
+        <Stack.Screen options={{ title: "Post", headerShown: true }} />
         <SystemBackground>
-          <View className="flex-1 items-center justify-center">
+          <View style={styles.centerBox}>
             <ActivityIndicator size="large" color="#57E165" />
           </View>
         </SystemBackground>
@@ -293,18 +315,16 @@ export default function ThreadDetailScreen() {
   if (!post) {
     return (
       <>
-        <Stack.Screen options={{ title: "Thread", headerShown: true }} />
+        <Stack.Screen options={{ title: "Post", headerShown: true }} />
         <SystemBackground>
-          <View className="flex-1 items-center justify-center px-6">
-            <View className="bg-white/95 rounded-2xl p-6 items-center border border-[#E2EAE0] w-full">
-              <Text className="text-olive-light text-center">
-                Thread not found.
-              </Text>
+          <View style={styles.centerBox}>
+            <View style={styles.notFoundCard}>
+              <Text style={styles.notFoundText}>Post not found.</Text>
               <Pressable
-                className="mt-4 bg-malachite rounded-lg px-5 py-2 active:opacity-80"
+                style={styles.goBackBtn}
                 onPress={() => router.back()}
               >
-                <Text className="text-khaki font-bold">Go Back</Text>
+                <Text style={styles.goBackBtnText}>Go Back</Text>
               </Pressable>
             </View>
           </View>
@@ -315,7 +335,10 @@ export default function ThreadDetailScreen() {
 
   const isPostOwner = userId === post.author_id;
   const authorName =
-    post.profiles?.display_name ?? post.author_id.slice(0, 8);
+    post.profiles?.display_name ?? `Chef ${post.author_id.slice(0, 6)}`;
+  const authorAvatar = getCompanionOption(
+    post.profiles?.avatar_url || getFallbackAvatarId(post.author_id)
+  );
   const liked = Boolean(post.liked_by_me);
   const likeCount = post.like_count ?? 0;
 
@@ -323,106 +346,164 @@ export default function ThreadDetailScreen() {
     <>
       <Stack.Screen
         options={{
-          title: "Discussion",
-          headerBackTitle: "Community",
+          title: `${authorName}'s Post`,
+          headerBackTitle: "Feed",
           headerShown: true,
+          headerStyle: { backgroundColor: "#FFFFFF" },
           headerTintColor: "#504B3A",
-          headerTitleStyle: { color: "#504B3A", fontWeight: "700" },
+          headerTitleStyle: { color: "#504B3A", fontWeight: "800" },
+          headerShadowVisible: false,
         }}
       />
       <SystemBackground>
         <KeyboardAvoidingView
-          className="flex-1"
+          style={styles.flexOne}
           behavior={Platform.OS === "ios" ? "padding" : "height"}
           keyboardVerticalOffset={80}
         >
           <FlatList
             data={replies}
             keyExtractor={(item) => item.id}
-            contentContainerStyle={{ padding: 16, paddingBottom: 32 }}
+            contentContainerStyle={styles.listContent}
             showsVerticalScrollIndicator={false}
             ListHeaderComponent={
-              <View className="mb-4">
-                {/* Post Card */}
+              <View style={styles.headerBlock}>
+                {/* Facebook-style Post Card */}
                 <View style={styles.postCard}>
                   <View style={styles.postHeaderRow}>
-                    <View style={styles.authorMeta}>
-                      <Text style={styles.authorName}>{authorName}</Text>
-                      {isPostOwner && (
-                        <View style={styles.ownerBadge}>
-                          <Text style={styles.ownerBadgeText}>Author</Text>
+                    <View style={styles.authorLeft}>
+                      <View
+                        style={[
+                          styles.avatarCircle,
+                          {
+                            borderColor: authorAvatar.accentColor,
+                            backgroundColor: authorAvatar.badgeBg,
+                          },
+                        ]}
+                      >
+                        <Image
+                          source={authorAvatar.image}
+                          style={styles.avatarImg}
+                          resizeMode="contain"
+                        />
+                      </View>
+                      <View style={styles.authorMetaCol}>
+                        <View style={styles.nameRow}>
+                          <Text style={styles.authorName}>{authorName}</Text>
+                          {isPostOwner && (
+                            <View style={styles.ownerBadge}>
+                              <Text style={styles.ownerBadgeText}>Author</Text>
+                            </View>
+                          )}
                         </View>
-                      )}
+                        <View style={styles.timeMetaRow}>
+                          <Text style={styles.timeText}>
+                            {formatRelativeTime(post.created_at)}
+                            {post.updated_at ? " · Edited" : ""} ·{" "}
+                          </Text>
+                          <Ionicons name="earth" size={12} color="#7D8570" />
+                        </View>
+                      </View>
                     </View>
 
                     {isPostOwner ? (
                       <View style={styles.ownerBtns}>
                         <Pressable
                           onPress={handleOpenEdit}
-                          style={styles.editBtn}
+                          style={styles.subtleIconBtn}
+                          hitSlop={6}
                         >
                           <Ionicons
                             name="create-outline"
-                            size={15}
+                            size={17}
                             color="#646F58"
                           />
-                          <Text style={styles.editBtnText}>Edit</Text>
                         </Pressable>
                         <Pressable
                           onPress={handleDeletePost}
-                          style={styles.deleteBtn}
+                          style={styles.subtleIconBtn}
+                          hitSlop={6}
                         >
                           <Ionicons
                             name="trash-outline"
-                            size={15}
+                            size={17}
                             color="#B91C1C"
                           />
-                          <Text style={styles.deleteBtnText}>Delete</Text>
                         </Pressable>
                       </View>
                     ) : (
                       <Pressable
                         onPress={handleReportPost}
-                        style={styles.editBtn}
+                        style={styles.subtleIconBtn}
+                        hitSlop={6}
                       >
                         <Ionicons
                           name="flag-outline"
-                          size={14}
+                          size={16}
                           color="#7D8570"
                         />
-                        <Text style={styles.editBtnText}>Report</Text>
                       </Pressable>
                     )}
                   </View>
 
-                  <Text style={styles.postTitle}>{post.title}</Text>
+                  <View style={styles.postBodyWrap}>
+                    <Text style={styles.postTitle}>{post.title}</Text>
+                    <Text style={styles.postBody}>{post.body}</Text>
 
-                  {post.recipe_tag ? (
-                    <View style={styles.tagPill}>
-                      <Ionicons
-                        name="pricetag-outline"
-                        size={12}
-                        color="#646F58"
-                      />
-                      <Text style={styles.tagText}>#{post.recipe_tag}</Text>
+                    {post.recipe_tag ? (
+                      <View style={styles.tagPill}>
+                        <Ionicons
+                          name="restaurant-outline"
+                          size={12}
+                          color="#2F9E44"
+                        />
+                        <Text style={styles.tagText}>#{post.recipe_tag}</Text>
+                      </View>
+                    ) : null}
+                  </View>
+
+                  {/* Engagement Summary Bar */}
+                  {(likeCount > 0 || replies.length > 0) && (
+                    <View style={styles.engagementRow}>
+                      <View style={styles.reactionsSummary}>
+                        {likeCount > 0 && (
+                          <>
+                            <View style={styles.reactionBubble}>
+                              <Ionicons
+                                name="thumbs-up"
+                                size={10}
+                                color="#504B3A"
+                              />
+                            </View>
+                            <Text style={styles.engagementText}>
+                              {liked && likeCount > 1
+                                ? `You and ${likeCount - 1} ${likeCount - 1 === 1 ? "other" : "others"}`
+                                : liked
+                                  ? "You"
+                                  : `${likeCount}`}
+                            </Text>
+                          </>
+                        )}
+                      </View>
+                      <Text style={styles.engagementText}>
+                        {replies.length}{" "}
+                        {replies.length === 1 ? "comment" : "comments"}
+                      </Text>
                     </View>
-                  ) : null}
+                  )}
 
-                  <Text style={styles.postBody}>{post.body}</Text>
+                  <View style={styles.divider} />
 
-                  {/* Social Action Bar: Like, Comment, Share */}
+                  {/* Flat 3-Column Social Action Bar */}
                   <View style={styles.socialBar}>
                     <Pressable
                       onPress={handleToggleLike}
-                      style={[
-                        styles.socialBtn,
-                        liked && styles.socialBtnLiked,
-                      ]}
+                      style={styles.socialBtn}
                     >
                       <Ionicons
-                        name={liked ? "heart" : "heart-outline"}
-                        size={17}
-                        color={liked ? "#504B3A" : "#646F58"}
+                        name={liked ? "thumbs-up" : "thumbs-up-outline"}
+                        size={19}
+                        color={liked ? "#2F9E44" : "#646F58"}
                       />
                       <Text
                         style={[
@@ -430,8 +511,7 @@ export default function ThreadDetailScreen() {
                           liked && styles.socialBtnTextLiked,
                         ]}
                       >
-                        {likeCount > 0 ? `${likeCount} ` : ""}
-                        {likeCount === 1 ? "Like" : "Likes"}
+                        Like
                       </Text>
                     </Pressable>
 
@@ -441,19 +521,16 @@ export default function ThreadDetailScreen() {
                     >
                       <Ionicons
                         name="chatbubble-outline"
-                        size={16}
+                        size={18}
                         color="#646F58"
                       />
-                      <Text style={styles.socialBtnText}>
-                        {replies.length} Comment
-                        {replies.length === 1 ? "" : "s"}
-                      </Text>
+                      <Text style={styles.socialBtnText}>Comment</Text>
                     </Pressable>
 
                     <Pressable onPress={handleShare} style={styles.socialBtn}>
                       <Ionicons
-                        name="share-social-outline"
-                        size={16}
+                        name="arrow-redo-outline"
+                        size={19}
                         color="#646F58"
                       />
                       <Text style={styles.socialBtnText}>Share</Text>
@@ -461,28 +538,17 @@ export default function ThreadDetailScreen() {
                   </View>
                 </View>
 
-                {/* Error banner */}
                 {error && (
-                  <View className="bg-red-50 border border-red-200 rounded-lg p-3 mb-2">
-                    <Text className="text-red-700 text-sm">{error}</Text>
+                  <View style={styles.errorBanner}>
+                    <Text style={styles.errorText}>{error}</Text>
                   </View>
                 )}
 
-                {/* Replies heading */}
-                <View style={styles.repliesHeaderPill}>
-                  <Ionicons
-                    name="chatbubbles-outline"
-                    size={15}
-                    color="#504B3A"
-                  />
-                  <Text style={styles.repliesHeaderText}>
-                    {replies.length === 0
-                      ? "No comments yet — start the conversation!"
-                      : `${replies.length} ${
-                          replies.length === 1 ? "Comment" : "Comments"
-                        }`}
-                  </Text>
-                </View>
+                <Text style={styles.commentsHeading}>
+                  {replies.length === 0
+                    ? "Be the first to comment"
+                    : `Comments (${replies.length})`}
+                </Text>
               </View>
             }
             renderItem={({ item }) => (
@@ -499,32 +565,48 @@ export default function ThreadDetailScreen() {
             )}
           />
 
-          {/* Comment input */}
-          <View className="bg-white/95 border-t border-[#E8ECE4] px-4 py-3">
-            <View className="flex-row items-end gap-x-2">
-              <TextInput
-                key={focusReply ? "focused" : "default"}
-                autoFocus={focusReply}
-                className="flex-1 border border-[#DCE2D5] rounded-xl px-4 py-2.5 text-khaki bg-[#F7F8F5] text-sm"
-                placeholder="Write a comment…"
-                placeholderTextColor="#7D8570"
-                value={replyBody}
-                onChangeText={setReplyBody}
-                multiline
-                maxLength={1000}
+          {/* Facebook-style Bottom Comment Composer */}
+          <View style={styles.composerBar}>
+            <View
+              style={[
+                styles.composerAvatar,
+                {
+                  borderColor: currentUserAvatar.accentColor,
+                  backgroundColor: currentUserAvatar.badgeBg,
+                },
+              ]}
+            >
+              <Image
+                source={currentUserAvatar.image}
+                style={styles.composerAvatarImg}
+                resizeMode="contain"
               />
-              <Pressable
-                className="bg-malachite rounded-xl px-4 py-2.5 active:opacity-80"
-                onPress={handleSubmitReply}
-                disabled={submitting || !replyBody.trim()}
-              >
-                {submitting ? (
-                  <ActivityIndicator color="#504B3A" size="small" />
-                ) : (
-                  <Text className="text-khaki font-bold text-sm">Comment</Text>
-                )}
-              </Pressable>
             </View>
+            <TextInput
+              key={focusReply ? "focused" : "default"}
+              autoFocus={focusReply}
+              style={styles.commentInput}
+              placeholder="Write a comment…"
+              placeholderTextColor="#7D8570"
+              value={replyBody}
+              onChangeText={setReplyBody}
+              multiline
+              maxLength={1000}
+            />
+            <Pressable
+              style={[
+                styles.sendBtn,
+                (!replyBody.trim() || submitting) && styles.sendBtnDisabled,
+              ]}
+              onPress={handleSubmitReply}
+              disabled={submitting || !replyBody.trim()}
+            >
+              {submitting ? (
+                <ActivityIndicator color="#504B3A" size="small" />
+              ) : (
+                <Ionicons name="send" size={17} color="#504B3A" />
+              )}
+            </Pressable>
           </View>
         </KeyboardAvoidingView>
 
@@ -538,13 +620,13 @@ export default function ThreadDetailScreen() {
           <View style={styles.modalBackdrop}>
             <View style={styles.modalCard}>
               <View style={styles.modalHeader}>
-                <Text style={styles.modalTitle}>Edit Your Post</Text>
+                <Text style={styles.modalTitle}>Edit Post</Text>
                 <Pressable onPress={() => setEditing(false)} hitSlop={8}>
                   <Ionicons name="close-circle" size={24} color="#7D8570" />
                 </Pressable>
               </View>
 
-              <Text style={styles.inputLabel}>Title</Text>
+              <Text style={styles.inputLabel}>Headline</Text>
               <TextInput
                 style={styles.modalInput}
                 value={editTitle}
@@ -554,7 +636,7 @@ export default function ThreadDetailScreen() {
                 maxLength={120}
               />
 
-              <Text style={styles.inputLabel}>Body</Text>
+              <Text style={styles.inputLabel}>Post Content</Text>
               <TextInput
                 style={[styles.modalInput, styles.modalTextarea]}
                 value={editBody}
@@ -603,161 +685,290 @@ export default function ThreadDetailScreen() {
 }
 
 const styles = StyleSheet.create({
-  postCard: {
-    backgroundColor: "rgba(255, 255, 255, 0.96)",
-    borderRadius: 22,
-    padding: 16,
+  flexOne: {
+    flex: 1,
+  },
+  centerBox: {
+    flex: 1,
+    alignItems: "center",
+    justifyContent: "center",
+    paddingHorizontal: 24,
+  },
+  notFoundCard: {
+    backgroundColor: "#FFFFFF",
+    borderRadius: 20,
+    padding: 24,
+    alignItems: "center",
+    width: "100%",
     borderWidth: 1,
     borderColor: "#E2EAE0",
-    marginBottom: 12,
-    elevation: 3,
+  },
+  notFoundText: {
+    color: "#7D8570",
+    fontSize: 14,
+  },
+  goBackBtn: {
+    marginTop: 14,
+    backgroundColor: "#57E165",
+    paddingHorizontal: 20,
+    paddingVertical: 10,
+    borderRadius: 999,
+  },
+  goBackBtnText: {
+    color: "#504B3A",
+    fontWeight: "800",
+  },
+  listContent: {
+    paddingHorizontal: 12,
+    paddingTop: 12,
+    paddingBottom: 28,
+  },
+  headerBlock: {
+    marginBottom: 10,
+  },
+  postCard: {
+    backgroundColor: "#FFFFFF",
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: "#E5EBE2",
+    marginBottom: 14,
+    elevation: 2,
+    overflow: "hidden",
   },
   postHeaderRow: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
-    marginBottom: 10,
+    paddingHorizontal: 14,
+    paddingTop: 14,
+    paddingBottom: 8,
   },
-  authorMeta: {
+  authorLeft: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 8,
+    flex: 1,
+    gap: 10,
+  },
+  avatarCircle: {
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    borderWidth: 2,
+    padding: 2,
+    alignItems: "center",
+    justifyContent: "center",
+    overflow: "hidden",
+  },
+  avatarImg: {
+    width: "100%",
+    height: "100%",
+    borderRadius: 18,
+  },
+  authorMetaCol: {
+    flex: 1,
+  },
+  nameRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
   },
   authorName: {
-    fontSize: 13.5,
+    fontSize: 15,
     fontWeight: "800",
-    color: "#646F58",
+    color: "#504B3A",
   },
   ownerBadge: {
-    backgroundColor: "#57E165",
-    paddingHorizontal: 8,
-    paddingVertical: 2,
+    backgroundColor: "#EEFBF0",
+    borderWidth: 1,
+    borderColor: "#B7EFC0",
+    paddingHorizontal: 7,
+    paddingVertical: 1,
     borderRadius: 999,
   },
   ownerBadgeText: {
-    fontSize: 10.5,
+    fontSize: 10,
     fontWeight: "800",
-    color: "#504B3A",
+    color: "#2F9E44",
+  },
+  timeMetaRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    marginTop: 2,
+  },
+  timeText: {
+    fontSize: 12,
+    color: "#7D8570",
+    fontWeight: "500",
   },
   ownerBtns: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 8,
-  },
-  editBtn: {
-    flexDirection: "row",
-    alignItems: "center",
-    backgroundColor: "#F3F6F1",
-    borderWidth: 1,
-    borderColor: "#DCE4D8",
-    paddingHorizontal: 10,
-    paddingVertical: 5,
-    borderRadius: 999,
     gap: 4,
   },
-  editBtnText: {
-    fontSize: 12,
-    fontWeight: "700",
-    color: "#646F58",
-  },
-  deleteBtn: {
-    flexDirection: "row",
+  subtleIconBtn: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    backgroundColor: "#F6F8F4",
     alignItems: "center",
-    backgroundColor: "#FEF2F2",
-    borderWidth: 1,
-    borderColor: "#FECACA",
-    paddingHorizontal: 10,
-    paddingVertical: 5,
-    borderRadius: 999,
-    gap: 4,
+    justifyContent: "center",
   },
-  deleteBtnText: {
-    fontSize: 12,
-    fontWeight: "700",
-    color: "#B91C1C",
+  postBodyWrap: {
+    paddingHorizontal: 14,
+    paddingTop: 4,
+    paddingBottom: 14,
   },
   postTitle: {
-    fontSize: 19,
+    fontSize: 18,
     fontWeight: "800",
     color: "#504B3A",
-    lineHeight: 25,
+    lineHeight: 24,
+  },
+  postBody: {
+    fontSize: 15,
+    color: "#504B3A",
+    lineHeight: 22,
+    marginTop: 8,
   },
   tagPill: {
     flexDirection: "row",
     alignItems: "center",
     alignSelf: "flex-start",
-    backgroundColor: "#EDF5EC",
-    borderColor: "#D4E3D1",
+    backgroundColor: "#EEFBF0",
+    borderColor: "#CDEFD2",
     borderWidth: 1,
     borderRadius: 999,
     paddingHorizontal: 10,
-    paddingVertical: 3,
-    marginTop: 8,
+    paddingVertical: 4,
+    marginTop: 12,
     gap: 4,
   },
   tagText: {
     fontSize: 12,
     fontWeight: "700",
-    color: "#646F58",
+    color: "#2F9E44",
   },
-  postBody: {
-    fontSize: 14.5,
-    color: "#504B3A",
-    lineHeight: 22,
-    marginTop: 12,
+  engagementRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    paddingHorizontal: 14,
+    paddingBottom: 10,
+  },
+  reactionsSummary: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+  },
+  reactionBubble: {
+    width: 20,
+    height: 20,
+    borderRadius: 10,
+    backgroundColor: "#57E165",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  engagementText: {
+    fontSize: 12.5,
+    color: "#7D8570",
+    fontWeight: "600",
+  },
+  divider: {
+    height: 1,
+    backgroundColor: "#EDF1EA",
+    marginHorizontal: 14,
   },
   socialBar: {
     flexDirection: "row",
     alignItems: "center",
-    justifyContent: "space-between",
-    marginTop: 16,
-    paddingTop: 12,
-    borderTopWidth: 1,
-    borderTopColor: "#E8ECE4",
-    gap: 8,
+    paddingHorizontal: 6,
+    paddingVertical: 4,
   },
   socialBtn: {
     flex: 1,
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
-    paddingVertical: 8,
-    paddingHorizontal: 10,
-    borderRadius: 999,
-    backgroundColor: "#F5F7F3",
-    borderWidth: 1,
-    borderColor: "#E3E9DF",
-    gap: 5,
-  },
-  socialBtnLiked: {
-    backgroundColor: "#57E165",
-    borderColor: "#46C953",
+    paddingVertical: 9,
+    gap: 6,
   },
   socialBtnText: {
-    fontSize: 12,
+    fontSize: 13,
     fontWeight: "700",
     color: "#646F58",
   },
   socialBtnTextLiked: {
-    color: "#504B3A",
+    color: "#2F9E44",
     fontWeight: "800",
   },
-  repliesHeaderPill: {
-    flexDirection: "row",
-    alignItems: "center",
-    alignSelf: "flex-start",
-    backgroundColor: "rgba(255, 255, 255, 0.92)",
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-    borderRadius: 999,
+  errorBanner: {
+    backgroundColor: "#FEF2F2",
     borderWidth: 1,
-    borderColor: "#DCE4D8",
-    gap: 6,
+    borderColor: "#FECACA",
+    borderRadius: 12,
+    padding: 12,
+    marginBottom: 12,
   },
-  repliesHeaderText: {
-    fontSize: 12.5,
+  errorText: {
+    color: "#B91C1C",
+    fontSize: 13,
+  },
+  commentsHeading: {
+    fontSize: 14,
     fontWeight: "800",
     color: "#504B3A",
+    marginLeft: 4,
+    marginBottom: 4,
+  },
+  composerBar: {
+    flexDirection: "row",
+    alignItems: "flex-end",
+    backgroundColor: "#FFFFFF",
+    borderTopWidth: 1,
+    borderTopColor: "#E4EAE0",
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    gap: 8,
+  },
+  composerAvatar: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    borderWidth: 1.5,
+    padding: 2,
+    alignItems: "center",
+    justifyContent: "center",
+    overflow: "hidden",
+    marginBottom: 2,
+  },
+  composerAvatarImg: {
+    width: "100%",
+    height: "100%",
+    borderRadius: 14,
+  },
+  commentInput: {
+    flex: 1,
+    backgroundColor: "#F3F6F1",
+    borderWidth: 1,
+    borderColor: "#E0E6DC",
+    borderRadius: 20,
+    paddingHorizontal: 14,
+    paddingVertical: 9,
+    fontSize: 14,
+    color: "#504B3A",
+    maxHeight: 100,
+  },
+  sendBtn: {
+    width: 38,
+    height: 38,
+    borderRadius: 19,
+    backgroundColor: "#57E165",
+    alignItems: "center",
+    justifyContent: "center",
+    marginBottom: 1,
+  },
+  sendBtnDisabled: {
+    backgroundColor: "#E4EAE0",
   },
   modalBackdrop: {
     flex: 1,
