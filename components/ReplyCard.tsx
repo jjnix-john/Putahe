@@ -1,36 +1,22 @@
+import { memo } from "react";
 import { Image, Pressable, StyleSheet, Text, View } from "react-native";
+import { THEME } from "@/constants/theme";
 import { getCompanionOption } from "@/lib/companions";
+import { formatRelativeTime, getFallbackAvatarId } from "@/lib/format";
 import type { ForumReply } from "@/types/index";
 
 interface ReplyCardProps {
   reply: ForumReply;
   isOwn: boolean;
+  isPostAuthor?: boolean;
   onDelete: () => void;
   onReport?: () => void;
 }
 
-function formatRelativeTime(isoString: string): string {
-  const diff = Date.now() - new Date(isoString).getTime();
-  const mins = Math.floor(diff / 60_000);
-  if (mins < 1) return "Just now";
-  if (mins < 60) return `${mins}m`;
-  const hours = Math.floor(mins / 60);
-  if (hours < 24) return `${hours}h`;
-  const days = Math.floor(hours / 24);
-  return `${days}d`;
-}
-
-function getFallbackAvatarId(authorId: string): string {
-  let hash = 0;
-  for (let i = 0; i < authorId.length; i++) {
-    hash = (hash * 31 + authorId.charCodeAt(i)) % 5;
-  }
-  return `companion-${(Math.abs(hash) % 5) + 1}`;
-}
-
-export function ReplyCard({
+export const ReplyCard = memo(function ReplyCard({
   reply,
   isOwn,
+  isPostAuthor = false,
   onDelete,
   onReport,
 }: ReplyCardProps) {
@@ -64,7 +50,8 @@ export function ReplyCard({
         <View style={[styles.bubble, isOwn && styles.bubbleOwn]}>
           <View style={styles.nameRow}>
             <Text style={styles.authorName}>{authorName}</Text>
-            {isOwn && <Text style={styles.authorTag}>Author</Text>}
+            {isPostAuthor && <Text style={styles.authorTag}>Author</Text>}
+            {isOwn && !isPostAuthor && <Text style={styles.youTag}>You</Text>}
           </View>
           <Text style={styles.bodyText}>{reply.body}</Text>
         </View>
@@ -92,7 +79,7 @@ export function ReplyCard({
       </View>
     </View>
   );
-}
+});
 
 const styles = StyleSheet.create({
   row: {
@@ -150,6 +137,11 @@ const styles = StyleSheet.create({
     fontWeight: "700",
     color: "#2F9E44",
   },
+  youTag: {
+    fontSize: 10.5,
+    fontWeight: "700",
+    color: "#646F58",
+  },
   bodyText: {
     fontSize: 14,
     color: "#504B3A",
@@ -165,11 +157,11 @@ const styles = StyleSheet.create({
   timeText: {
     fontSize: 11.5,
     fontWeight: "600",
-    color: "#7D8570",
+    color: THEME.colors.textSecondary,
   },
   dotSep: {
     fontSize: 11.5,
-    color: "#7D8570",
+    color: THEME.colors.textSecondary,
   },
   deleteText: {
     fontSize: 11.5,

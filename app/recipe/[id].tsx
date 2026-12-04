@@ -1,6 +1,7 @@
-import { useEffect } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   ActivityIndicator,
+  Alert,
   Image,
   Pressable,
   ScrollView,
@@ -9,8 +10,10 @@ import {
 } from "react-native";
 import { router, Stack, useLocalSearchParams } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useRecipes } from "@/stores/RecipeContext";
 import { CompanionReaction } from "@/components/CompanionReaction";
+import { SystemBackground } from "@/components/SystemBackground";
 import type { Ingredient } from "@/types/index";
 
 export default function RecipeDetailScreen() {
@@ -18,6 +21,7 @@ export default function RecipeDetailScreen() {
     id: string;
     missing?: string;
   }>();
+  const insets = useSafeAreaInsets();
 
   const {
     selectedRecipe,
@@ -29,54 +33,114 @@ export default function RecipeDetailScreen() {
     isRecipeSaved,
   } = useRecipes();
 
-  const missingIngredients: string[] = missing
-    ? (JSON.parse(decodeURIComponent(missing)) as string[])
-    : [];
+  const [togglingSave, setTogglingSave] = useState(false);
+
+  const missingIngredients = useMemo<string[]>(() => {
+    if (!missing || typeof missing !== "string") return [];
+    try {
+      const parsed: unknown = JSON.parse(decodeURIComponent(missing));
+      return Array.isArray(parsed)
+        ? parsed.filter((item): item is string => typeof item === "string")
+        : [];
+    } catch {
+      try {
+        const parsed: unknown = JSON.parse(missing);
+        return Array.isArray(parsed)
+          ? parsed.filter((item): item is string => typeof item === "string")
+          : [];
+      } catch {
+        return [];
+      }
+    }
+  }, [missing]);
 
   useEffect(() => {
     if (id) {
       loadRecipe(id);
     }
-  }, [id]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [id, loadRecipe]);
 
-  if (loading) {
+  const isRecipeReady = Boolean(id && selectedRecipe && selectedRecipe.id === id);
+
+  if (loading || (Boolean(id) && !error && !isRecipeReady)) {
     return (
       <>
-        <Stack.Screen options={{ title: "Loading…", headerShown: true }} />
-        <View className="flex-1 items-center justify-center bg-white">
-          <ActivityIndicator size="large" color="#57E165" />
-        </View>
+        <Stack.Screen
+          options={{
+            title: "Loading…",
+            headerShown: true,
+            headerStyle: { backgroundColor: "#FFFFFF" },
+            headerTintColor: "#504B3A",
+            headerTitleStyle: { color: "#504B3A", fontWeight: "700" },
+            headerShadowVisible: false,
+          }}
+        />
+        <SystemBackground>
+          <View className="flex-1 items-center justify-center">
+            <ActivityIndicator size="large" color="#57E165" />
+          </View>
+        </SystemBackground>
       </>
     );
   }
 
-  if (error || !selectedRecipe) {
+  if (error || !isRecipeReady || !selectedRecipe) {
     return (
       <>
-        <Stack.Screen options={{ title: "Error", headerShown: true }} />
-        <View className="flex-1 items-center justify-center bg-white px-6">
-          <Text className="text-khaki text-center mb-4">
-            {error ?? "Recipe not found."}
-          </Text>
-          <Pressable
-            className="bg-malachite rounded-lg px-5 py-2 active:opacity-80"
-            onPress={() => router.back()}
-          >
-            <Text className="text-khaki font-bold">Go Back</Text>
-          </Pressable>
-        </View>
+        <Stack.Screen
+          options={{
+            title: "Error",
+            headerShown: true,
+            headerStyle: { backgroundColor: "#FFFFFF" },
+            headerTintColor: "#504B3A",
+            headerTitleStyle: { color: "#504B3A", fontWeight: "700" },
+            headerShadowVisible: false,
+          }}
+        />
+        <SystemBackground>
+          <View className="flex-1 items-center justify-center px-6">
+            <View className="w-full bg-white/95 border border-[#DCE4D8] rounded-3xl p-6 items-center">
+              <CompanionReaction
+                mood="sad"
+                size={115}
+                title="Couldn't load recipe"
+                subtitle={error ?? "Recipe not found."}
+              />
+              <Pressable
+                className="mt-4 bg-malachite rounded-xl px-5 py-2.5 active:opacity-80"
+                onPress={() =>
+                  router.canGoBack() ? router.back() : router.replace("/(tabs)")
+                }
+              >
+                <Text className="text-khaki font-bold">Go Back</Text>
+              </Pressable>
+            </View>
+          </View>
+        </SystemBackground>
       </>
     );
   }
 
   const recipe = selectedRecipe;
   const saved = isRecipeSaved(recipe.id);
+  const steps = (recipe.instructions ?? "")
+    .split(/\r?\n/)
+    .map((s) => s.trim())
+    .filter(Boolean);
 
   async function handleToggleSave() {
-    if (saved) {
-      await removeSavedRecipe(recipe.id);
-    } else {
-      await saveRecipe(recipe);
+    if (togglingSave) return;
+    setTogglingSave(true);
+    try {
+      if (saved) {
+        await removeSavedRecipe(recipe.id);
+      } else {
+        await saveRecipe(recipe);
+      }
+    } catch {
+      Alert.alert("Error", "Could not update your Cookbook. Please try again.");
+    } finally {
+      setTogglingSave(false);
     }
   }
 
@@ -87,22 +151,32 @@ export default function RecipeDetailScreen() {
           title: recipe.title,
           headerBackTitle: "Back",
           headerShown: true,
+          headerStyle: { backgroundColor: "#FFFFFF" },
           headerTintColor: "#504B3A",
           headerTitleStyle: { color: "#504B3A", fontWeight: "700" },
+          headerShadowVisible: false,
         }}
       />
-      <ScrollView
-        className="flex-1 bg-white"
-        showsVerticalScrollIndicator={false}
-      >
-        {/* Hero image */}
-        <Image
-          source={{ uri: recipe.thumbnail }}
-          className="w-full h-56"
-          resizeMode="cover"
-        />
+      <SystemBackground>
+        <ScrollView
+          className="flex-1"
+          contentContainerStyle={{ paddingBottom: Math.max(24, insets.bottom + 12) }}
+          showsVerticalScrollIndicator={false}
+        >
+          {/* Hero image */}
+          {recipe.thumbnail ? (
+            <Image
+              source={{ uri: recipe.thumbnail }}
+              className="w-full h-56"
+              resizeMode="cover"
+            />
+          ) : (
+            <View className="w-full h-56 bg-[#EDF2EA] items-center justify-center">
+              <Ionicons name="restaurant-outline" size={44} color="#646F58" />
+            </View>
+          )}
 
-        <View className="px-4 pt-4 pb-10">
+          <View className="mx-3 -mt-4 bg-white/95 border border-[#DCE4D8] rounded-3xl px-4 pt-4 pb-6">
           {/* Companion reaction banner */}
           <CompanionReaction
             mood={
@@ -189,11 +263,12 @@ export default function RecipeDetailScreen() {
           <Text className="text-lg font-bold text-khaki mt-6 mb-3">
             Instructions
           </Text>
-          {recipe.instructions
-            .split(/\r?\n/)
-            .map((s) => s.trim())
-            .filter(Boolean)
-            .map((step, idx) => (
+          {steps.length === 0 ? (
+            <Text className="text-olive-light text-sm mb-4">
+              Step-by-step instructions are not available for this dish yet.
+            </Text>
+          ) : (
+            steps.map((step, idx) => (
               <View key={idx} className="flex-row mb-4">
                 <View className="w-6 h-6 rounded-full bg-olive items-center justify-center mr-3 mt-0.5 flex-shrink-0">
                   <Text className="text-white text-xs font-bold">
@@ -204,11 +279,13 @@ export default function RecipeDetailScreen() {
                   {step}
                 </Text>
               </View>
-            ))}
+            ))
+          )}
 
           {/* Save to Cookbook */}
           <Pressable
             onPress={handleToggleSave}
+            disabled={togglingSave}
             className={`mt-4 rounded-xl py-3.5 flex-row items-center justify-center gap-x-2 ${
               saved
                 ? "bg-[#EDF5EC] border border-[#D4E3D1]"
@@ -224,8 +301,9 @@ export default function RecipeDetailScreen() {
               {saved ? "Saved in Cookbook (Tap to Remove)" : "Save to Cookbook"}
             </Text>
           </Pressable>
-        </View>
-      </ScrollView>
+          </View>
+        </ScrollView>
+      </SystemBackground>
     </>
   );
 }

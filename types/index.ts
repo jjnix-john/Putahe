@@ -22,7 +22,10 @@ export type AuthAction =
   | { type: "SET_LOADING"; loading: boolean };
 
 export interface AuthContextValue extends AuthState {
-  signIn: (emailOrUsername: string, password: string) => Promise<void>;
+  signIn: (
+    emailInput: string,
+    password: string
+  ) => Promise<CookingCompanion | null>;
   signUp: (
     email: string,
     password: string,

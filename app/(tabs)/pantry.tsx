@@ -11,11 +11,12 @@ import {
 } from "react-native";
 import { router } from "expo-router";
 import { usePantry } from "@/stores/PantryContext";
+import { useRecipes } from "@/stores/RecipeContext";
 import { PantryItem } from "@/components/PantryItem";
 import { RecipeCard } from "@/components/RecipeCard";
 import { CompanionReaction } from "@/components/CompanionReaction";
 import { SystemBackground } from "@/components/SystemBackground";
-import type { AlmostMatch, ReadyMatch } from "@/types/index";
+import type { AlmostMatch, ReadyMatch, Recipe } from "@/types/index";
 
 type Tab = "pantry" | "matches";
 
@@ -48,31 +49,54 @@ export default function PantryScreen() {
     findMatches,
   } = usePantry();
 
+  const { saveRecipe, removeSavedRecipe, isRecipeSaved } = useRecipes();
+
   const [activeTab, setActiveTab] = useState<Tab>("pantry");
   const [inputValue, setInputValue] = useState("");
+  const activeCount = ingredients.filter((i) => i.isActive).length;
+
+  async function handleToggleSave(recipe: Recipe) {
+    try {
+      if (isRecipeSaved(recipe.id)) {
+        await removeSavedRecipe(recipe.id);
+      } else {
+        await saveRecipe(recipe);
+      }
+    } catch {
+      // non-fatal
+    }
+  }
 
   async function handleAdd() {
     const raw = inputValue.trim();
     if (!raw) return;
     setInputValue("");
-    // Allow adding comma-separated ingredients at once (e.g., "chicken, garlic, onion")
+    // Allow adding comma-separated ingredients at once (deduped case-insensitively)
+    const seen = new Set<string>();
     const parts = raw
       .split(",")
       .map((p) => p.trim())
-      .filter(Boolean);
+      .filter((p) => {
+        if (!p) return false;
+        const key = p.toLowerCase();
+        if (seen.has(key)) return false;
+        seen.add(key);
+        return true;
+      });
     for (const part of parts) {
       await addIngredient(part);
     }
   }
 
   async function handleFindMatches() {
+    if (activeCount === 0) return;
     setActiveTab("matches");
     await findMatches();
   }
 
   async function handleSelectTab(tab: Tab) {
     setActiveTab(tab);
-    if (tab === "matches" && ingredients.some((i) => i.isActive)) {
+    if (tab === "matches") {
       await findMatches();
     }
   }
@@ -204,6 +228,7 @@ export default function PantryScreen() {
               <FlatList
                 data={ingredients}
                 keyExtractor={(item) => item.id}
+                keyboardShouldPersistTaps="handled"
                 renderItem={({ item }) => (
                   <PantryItem
                     ingredient={item}
@@ -216,16 +241,19 @@ export default function PantryScreen() {
 
               <View className="bg-white/95 border-t border-[#E8ECE4] px-4 py-3">
                 <Pressable
-                  className="bg-malachite rounded-xl py-3.5 items-center active:opacity-80"
+                  className={`rounded-xl py-3.5 items-center ${
+                    loading || activeCount === 0
+                      ? "bg-[#DCE4D8] opacity-60"
+                      : "bg-malachite active:opacity-80"
+                  }`}
                   onPress={handleFindMatches}
-                  disabled={loading}
+                  disabled={loading || activeCount === 0}
                 >
                   {loading ? (
                     <ActivityIndicator color="#504B3A" />
                   ) : (
                     <Text className="text-khaki font-bold text-base">
-                      🍳  Find Recipes With My Ingredients (
-                      {ingredients.filter((i) => i.isActive).length})
+                      🍳  Find Recipes With My Ingredients ({activeCount})
                     </Text>
                   )}
                 </Pressable>
@@ -352,15 +380,20 @@ export default function PantryScreen() {
                   missingCount={missingCount}
                   matchedCount={item.matchedCount}
                   totalCount={item.totalCount}
+                  isSaved={isRecipeSaved(item.recipe.id)}
+                  onToggleSave={() => handleToggleSave(item.recipe)}
                   onPress={() =>
                     router.push({
                       pathname: "/recipe/[id]",
-                      params: {
-                        id: item.recipe.id,
-                        missing: encodeURIComponent(
-                          JSON.stringify(missingList)
-                        ),
-                      },
+                      params:
+                        missingList.length > 0
+                          ? {
+                              id: item.recipe.id,
+                              missing: encodeURIComponent(
+                                JSON.stringify(missingList)
+                              ),
+                            }
+                          : { id: item.recipe.id },
                     })
                   }
                 />

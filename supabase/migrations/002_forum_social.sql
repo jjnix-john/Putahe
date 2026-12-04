@@ -14,12 +14,15 @@ CREATE TABLE IF NOT EXISTS forum_likes (
 ALTER TABLE forum_likes REPLICA IDENTITY FULL;
 ALTER TABLE forum_likes ENABLE ROW LEVEL SECURITY;
 
+DROP POLICY IF EXISTS "likes_select_public" ON forum_likes;
 CREATE POLICY "likes_select_public"
   ON forum_likes FOR SELECT USING (true);
 
+DROP POLICY IF EXISTS "likes_insert_own" ON forum_likes;
 CREATE POLICY "likes_insert_own"
   ON forum_likes FOR INSERT WITH CHECK (auth.uid() = user_id);
 
+DROP POLICY IF EXISTS "likes_delete_own" ON forum_likes;
 CREATE POLICY "likes_delete_own"
   ON forum_likes FOR DELETE USING (auth.uid() = user_id);
 
@@ -41,14 +44,18 @@ CREATE TABLE IF NOT EXISTS forum_notifications (
 ALTER TABLE forum_notifications REPLICA IDENTITY FULL;
 ALTER TABLE forum_notifications ENABLE ROW LEVEL SECURITY;
 
+DROP POLICY IF EXISTS "notifications_select_own" ON forum_notifications;
 CREATE POLICY "notifications_select_own"
   ON forum_notifications FOR SELECT USING (auth.uid() = recipient_id);
 
+DROP POLICY IF EXISTS "notifications_insert_authenticated" ON forum_notifications;
 CREATE POLICY "notifications_insert_authenticated"
   ON forum_notifications FOR INSERT WITH CHECK (auth.uid() = actor_id);
 
+DROP POLICY IF EXISTS "notifications_update_own" ON forum_notifications;
 CREATE POLICY "notifications_update_own"
   ON forum_notifications FOR UPDATE USING (auth.uid() = recipient_id);
 
+DROP POLICY IF EXISTS "notifications_delete_own" ON forum_notifications;
 CREATE POLICY "notifications_delete_own"
   ON forum_notifications FOR DELETE USING (auth.uid() = recipient_id);

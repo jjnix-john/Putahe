@@ -1,12 +1,47 @@
 import "../global.css";
 import { useEffect, useState } from "react";
-import { Stack } from "expo-router";
+import * as Linking from "expo-linking";
+import { router, Stack, type Href } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import { AuthProvider } from "@/stores/AuthContext";
 import { RecipeProvider } from "@/stores/RecipeContext";
 import { PantryProvider } from "@/stores/PantryContext";
 import { initDatabase } from "@/lib/database";
+import { supabase } from "@/lib/supabase";
 import { SplashLoading } from "@/components/SplashLoading";
+
+async function handleAuthDeepLink(url: string) {
+  try {
+    const [, hashPart = ""] = url.split("#");
+    const queryPart = url.includes("?")
+      ? url.split("?")[1].split("#")[0]
+      : "";
+    const hashParams = new URLSearchParams(hashPart);
+    const queryParams = new URLSearchParams(queryPart);
+
+    const accessToken =
+      hashParams.get("access_token") ?? queryParams.get("access_token");
+    const refreshToken =
+      hashParams.get("refresh_token") ?? queryParams.get("refresh_token");
+    const code = queryParams.get("code") ?? hashParams.get("code");
+    const type = hashParams.get("type") ?? queryParams.get("type");
+
+    if (accessToken && refreshToken) {
+      await supabase.auth.setSession({
+        access_token: accessToken,
+        refresh_token: refreshToken,
+      });
+    } else if (code) {
+      await supabase.auth.exchangeCodeForSession(code);
+    }
+
+    if (type === "recovery" || url.includes("reset-password")) {
+      router.replace("/(auth)/reset-password" as Href);
+    }
+  } catch {
+    // Ignore malformed or unrelated deep links
+  }
+}
 
 export default function RootLayout() {
   const [appReady, setAppReady] = useState(false);
@@ -28,6 +63,19 @@ export default function RootLayout() {
       mounted = false;
     };
   }, []);
+
+  useEffect(() => {
+    if (!appReady) return;
+    Linking.getInitialURL().then((url) => {
+      if (url) handleAuthDeepLink(url);
+    });
+    const sub = Linking.addEventListener("url", ({ url }) => {
+      handleAuthDeepLink(url);
+    });
+    return () => {
+      sub.remove();
+    };
+  }, [appReady]);
 
   if (!appReady) {
     return (

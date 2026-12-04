@@ -1,3 +1,4 @@
+import { memo } from "react";
 import { Pressable, Switch, Text, View } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import type { PantryIngredient } from "@/types/index";
@@ -8,7 +9,11 @@ interface PantryItemProps {
   onDelete: () => void;
 }
 
-export function PantryItem({ ingredient, onToggle, onDelete }: PantryItemProps) {
+export const PantryItem = memo(function PantryItem({
+  ingredient,
+  onToggle,
+  onDelete,
+}: PantryItemProps) {
   return (
     <View
       className={`flex-row items-center px-4 py-3 border-b border-[#E8ECE4] ${
@@ -20,7 +25,8 @@ export function PantryItem({ ingredient, onToggle, onDelete }: PantryItemProps) 
         value={ingredient.isActive}
         onValueChange={onToggle}
         trackColor={{ false: "#D8DDD2", true: "#A8EEAF" }}
-        thumbColor={ingredient.isActive ? "#57E165" : "#7D8570"}
+        thumbColor={ingredient.isActive ? "#57E165" : "#5A6450"}
+        accessibilityLabel={`Toggle ${ingredient.name}`}
       />
 
       {/* Name + quantity */}
@@ -46,9 +52,11 @@ export function PantryItem({ ingredient, onToggle, onDelete }: PantryItemProps) 
         onPress={onDelete}
         className="ml-2 p-2 rounded-lg active:bg-red-50"
         hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+        accessibilityRole="button"
+        accessibilityLabel={`Remove ${ingredient.name} from pantry`}
       >
         <Ionicons name="trash-outline" size={18} color="#504B3A" />
       </Pressable>
     </View>
   );
-}
+});

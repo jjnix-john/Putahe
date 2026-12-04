@@ -14,7 +14,10 @@
     },
     "ios": {
       "supportsTablet": true,
-      "bundleIdentifier": "com.putahe.app"
+      "bundleIdentifier": "com.putahe.app",
+      "infoPlist": {
+        "ITSAppUsesNonExemptEncryption": false
+      }
     },
     "android": {
       "package": "com.putahe.app",
@@ -31,7 +34,15 @@
     "plugins": [
       "expo-router",
       "expo-sqlite",
-      "expo-secure-store"
+      "expo-secure-store",
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Allow Putahe to access your photo library to identify dishes and save recipe photos.",
+          "cameraPermission": "Allow Putahe to use your camera to snap photos of dishes for AI recipe identification.",
+          "microphonePermission": false
+        }
+      ]
     ],
     "experiments": {
       "typedRoutes": true

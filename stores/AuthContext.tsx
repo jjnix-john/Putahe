@@ -4,10 +4,13 @@ import React, {
   useEffect,
   useReducer,
 } from "react";
+import * as Linking from "expo-linking";
 import { supabase } from "@/lib/supabase";
-import { getDb } from "@/lib/database";
+import { clearAllLocalUserData, getDb } from "@/lib/database";
+import { emitForumUnreadCount } from "@/lib/forum";
 import {
   enforceRateLimit,
+  fetchWithTimeout,
   sanitizeUserText,
   toSafeErrorMessage,
 } from "@/lib/security";
@@ -72,20 +75,25 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [state, dispatch] = useReducer(authReducer, initialState);
 
   useEffect(() => {
-    // Load any locally saved companion immediately
+    let mounted = true;
+    let resolvedRemoteCompanion = false;
+
+    // Load any locally saved companion immediately unless remote metadata wins first
     loadLocalCompanion().then((localComp) => {
-      if (localComp) {
+      if (mounted && localComp && !resolvedRemoteCompanion) {
         dispatch({ type: "SET_COMPANION", companion: localComp });
       }
     });
 
     // Restore persisted session on mount
-    supabase.auth.getSession().then(async ({ data: { session } }) => {
+    supabase.auth.getSession().then(({ data: { session } }) => {
+      if (!mounted) return;
       dispatch({ type: "SET_SESSION", session });
       const metaComp = session?.user?.user_metadata?.cooking_companion as
         | CookingCompanion
         | undefined;
       if (metaComp?.name && metaComp?.iconId) {
+        resolvedRemoteCompanion = true;
         dispatch({ type: "SET_COMPANION", companion: metaComp });
       }
     });
@@ -93,47 +101,62 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     // Keep state in sync with Supabase auth changes
     const { data: listener } = supabase.auth.onAuthStateChange(
       (_event, session) => {
+        if (!mounted) return;
         dispatch({ type: "SET_SESSION", session });
         const metaComp = session?.user?.user_metadata?.cooking_companion as
           | CookingCompanion
           | undefined;
         if (metaComp?.name && metaComp?.iconId) {
+          resolvedRemoteCompanion = true;
           dispatch({ type: "SET_COMPANION", companion: metaComp });
         }
       }
     );
 
     return () => {
+      mounted = false;
       listener.subscription.unsubscribe();
     };
   }, []);
 
   async function signIn(
-    emailOrUsername: string,
+    emailInput: string,
     password: string
-  ): Promise<void> {
+  ): Promise<CookingCompanion | null> {
     enforceRateLimit("auth_sign_in", 5, 60_000);
-    dispatch({ type: "SET_LOADING", loading: true });
-    let email = sanitizeUserText(emailOrUsername, 120);
-
-    if (!email.includes("@")) {
-      const { data: profile } = await supabase
-        .from("profiles")
-        .select("id, display_name")
-        .ilike("display_name", email)
-        .maybeSingle();
-      if (!profile) {
-        email = `${email}@putahe.app`;
-      }
+    const email = sanitizeUserText(emailInput, 120).toLowerCase();
+    if (!email || !email.includes("@")) {
+      throw new Error("Please enter a valid email address.");
     }
 
-    const { error } = await supabase.auth.signInWithPassword({
-      email,
-      password,
-    });
-    if (error) {
+    dispatch({ type: "SET_LOADING", loading: true });
+    try {
+      const { data, error } = await supabase.auth.signInWithPassword({
+        email,
+        password,
+      });
+      if (error) {
+        throw new Error(toSafeErrorMessage(error, "Invalid email or password."));
+      }
+
+      dispatch({ type: "SET_SESSION", session: data.session });
+      const metaComp = data.user?.user_metadata?.cooking_companion as
+        | CookingCompanion
+        | undefined;
+      if (metaComp?.name && metaComp?.iconId) {
+        dispatch({ type: "SET_COMPANION", companion: metaComp });
+        return metaComp;
+      }
+
+      const localComp = await loadLocalCompanion();
+      if (localComp?.name && localComp?.iconId) {
+        dispatch({ type: "SET_COMPANION", companion: localComp });
+        return localComp;
+      }
+
+      return null;
+    } finally {
       dispatch({ type: "SET_LOADING", loading: false });
-      throw new Error(toSafeErrorMessage(error, "Invalid email or password."));
     }
   }
 
@@ -144,40 +167,62 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   ): Promise<void> {
     enforceRateLimit("auth_sign_up", 3, 60_000);
     dispatch({ type: "SET_LOADING", loading: true });
-    const cleanEmail = sanitizeUserText(email, 120);
-    const displayName =
-      sanitizeUserText(username ?? "", 40) || cleanEmail.split("@")[0];
-    const { data, error } = await supabase.auth.signUp({
-      email: cleanEmail,
-      password,
-      options: {
-        data: {
-          display_name: displayName,
-          username: displayName,
+    try {
+      const cleanEmail = sanitizeUserText(email, 120).toLowerCase();
+      const displayName =
+        sanitizeUserText(username ?? "", 40) || cleanEmail.split("@")[0];
+      const { data, error } = await supabase.auth.signUp({
+        email: cleanEmail,
+        password,
+        options: {
+          emailRedirectTo: Linking.createURL("/(auth)/sign-in"),
+          data: {
+            display_name: displayName,
+            username: displayName,
+          },
         },
-      },
-    });
-    if (error) {
+      });
+      if (error) {
+        throw new Error(
+          toSafeErrorMessage(
+            error,
+            "Could not create account. Please try again."
+          )
+        );
+      }
+      if (data.session && data.user && displayName) {
+        const { error: profileErr } = await supabase
+          .from("profiles")
+          .update({ display_name: displayName })
+          .eq("id", data.user.id);
+        if (profileErr) {
+          console.warn("Profile display_name sync skipped:", profileErr.code);
+        }
+      }
+    } finally {
       dispatch({ type: "SET_LOADING", loading: false });
-      throw new Error(
-        toSafeErrorMessage(error, "Could not create account. Please try again.")
-      );
     }
-    if (data.user && displayName) {
-      await supabase
-        .from("profiles")
-        .update({ display_name: displayName })
-        .eq("id", data.user.id);
-    }
-    dispatch({ type: "SET_LOADING", loading: false });
   }
 
   async function signOut(): Promise<void> {
     dispatch({ type: "SET_LOADING", loading: true });
-    const { error } = await supabase.auth.signOut();
-    if (error) {
+    try {
+      const { error } = await supabase.auth.signOut();
+      if (error) {
+        throw new Error(toSafeErrorMessage(error, "Could not sign out."));
+      }
+
+      // Wipe local user-scoped state so nothing leaks to the next account on this device
+      try {
+        await clearAllLocalUserData();
+      } catch {
+        // best-effort local cleanup
+      }
+      emitForumUnreadCount(0);
+      dispatch({ type: "SET_COMPANION", companion: null });
+      dispatch({ type: "SET_SESSION", session: null });
+    } finally {
       dispatch({ type: "SET_LOADING", loading: false });
-      throw new Error(toSafeErrorMessage(error, "Could not sign out."));
     }
   }
 
@@ -186,41 +231,71 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     dispatch({ type: "SET_LOADING", loading: true });
     try {
       const {
-        data: { user },
-      } = await supabase.auth.getUser();
+        data: { session },
+      } = await supabase.auth.getSession();
 
-      if (user) {
-        // 1. Attempt server-side SECURITY DEFINER RPC (Migration 003)
-        const { error: rpcErr } = await supabase.rpc("delete_own_account");
-        if (rpcErr) {
-          // Fallback: delete user's rows allowed by RLS if RPC hasn't been migrated yet
-          await supabase.from("forum_posts").delete().eq("author_id", user.id);
-          await supabase
-            .from("forum_replies")
-            .delete()
-            .eq("author_id", user.id);
+      if (!session?.access_token) {
+        throw new Error("Please sign in again before deleting your account.");
+      }
+
+      const supabaseUrl = process.env.EXPO_PUBLIC_SUPABASE_URL;
+      const supabaseAnonKey = process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY;
+
+      let deletedOnServer = false;
+
+      // 1. Primary path: Admin API Edge Function (`delete-account`)
+      if (supabaseUrl && !supabaseUrl.includes("placeholder.supabase.co")) {
+        const res = await fetchWithTimeout(
+          `${supabaseUrl}/functions/v1/delete-account`,
+          {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              Authorization: `Bearer ${session.access_token}`,
+              ...(supabaseAnonKey ? { apikey: supabaseAnonKey } : {}),
+            },
+          },
+          15_000
+        );
+
+        if (res.ok) {
+          deletedOnServer = true;
+        } else if (res.status !== 404) {
+          // Fail closed: do NOT sign out or claim deletion succeeded
+          throw new Error(
+            "Account deletion failed on the server. Please try again later."
+          );
         }
       }
 
-      // 2. Wipe all local SQLite user data (pantry, saved recipes, companion, local likes/notifications)
-      try {
-        const db = await getDb();
-        await db.runAsync("DELETE FROM pantry_ingredients WHERE 1=1");
-        await db.runAsync("DELETE FROM saved_recipes WHERE 1=1");
-        await db.runAsync("DELETE FROM db_meta WHERE key != 'version'");
-      } catch {
-        // ignore
+      // 2. Fallback only when the Edge Function is not yet deployed (404): SECURITY DEFINER RPC
+      if (!deletedOnServer) {
+        const { error: rpcErr } = await supabase.rpc("delete_own_account");
+        if (rpcErr) {
+          // Fail closed — never pretend deletion succeeded if the account still exists
+          throw new Error(
+            "Account deletion could not be completed. Please try again later."
+          );
+        }
       }
 
-      // 3. Sign out and clear session token from SecureStore
-      await supabase.auth.signOut();
+      // 3. Only after confirmed server deletion, wipe all local user data & sign out
+      try {
+        await clearAllLocalUserData();
+      } catch {
+        // best-effort local cleanup
+      }
+      emitForumUnreadCount(0);
+
+      await supabase.auth.signOut().catch(() => {});
       dispatch({ type: "SET_COMPANION", companion: null });
       dispatch({ type: "SET_SESSION", session: null });
     } catch (err) {
-      dispatch({ type: "SET_LOADING", loading: false });
       throw new Error(
         toSafeErrorMessage(err, "Could not complete account deletion.")
       );
+    } finally {
+      dispatch({ type: "SET_LOADING", loading: false });
     }
   }
 
@@ -244,16 +319,22 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     // Also sync to Supabase user metadata & profile if signed in
     if (state.session?.user) {
       try {
-        await supabase.auth.updateUser({
+        const { error: metaErr } = await supabase.auth.updateUser({
           data: { cooking_companion: trimmed },
         });
-        await supabase
+        if (metaErr) {
+          console.warn("Failed to sync companion metadata:", metaErr.message);
+        }
+        const { error: profileErr } = await supabase
           .from("profiles")
           .update({
             display_name: trimmed.name,
             avatar_url: trimmed.iconId,
           })
           .eq("id", state.session.user.id);
+        if (profileErr) {
+          console.warn("Failed to sync profile companion:", profileErr.code);
+        }
       } catch {
         // Non-fatal if offline or placeholder Supabase URL
       }

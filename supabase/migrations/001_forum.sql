@@ -14,10 +14,12 @@ CREATE TABLE IF NOT EXISTS profiles (
 ALTER TABLE profiles ENABLE ROW LEVEL SECURITY;
 
 -- Anyone can read profiles (needed to join author names on posts/replies)
+DROP POLICY IF EXISTS "profiles_select_public" ON profiles;
 CREATE POLICY "profiles_select_public"
   ON profiles FOR SELECT USING (true);
 
 -- Users can only update their own profile
+DROP POLICY IF EXISTS "profiles_update_own" ON profiles;
 CREATE POLICY "profiles_update_own"
   ON profiles FOR UPDATE USING (auth.uid() = id);
 
@@ -55,15 +57,19 @@ ALTER TABLE forum_posts REPLICA IDENTITY FULL;
 
 ALTER TABLE forum_posts ENABLE ROW LEVEL SECURITY;
 
+DROP POLICY IF EXISTS "posts_select_public" ON forum_posts;
 CREATE POLICY "posts_select_public"
   ON forum_posts FOR SELECT USING (true);
 
+DROP POLICY IF EXISTS "posts_insert_own" ON forum_posts;
 CREATE POLICY "posts_insert_own"
   ON forum_posts FOR INSERT WITH CHECK (auth.uid() = author_id);
 
+DROP POLICY IF EXISTS "posts_update_own" ON forum_posts;
 CREATE POLICY "posts_update_own"
   ON forum_posts FOR UPDATE USING (auth.uid() = author_id);
 
+DROP POLICY IF EXISTS "posts_delete_own" ON forum_posts;
 CREATE POLICY "posts_delete_own"
   ON forum_posts FOR DELETE USING (auth.uid() = author_id);
 
@@ -81,14 +87,18 @@ ALTER TABLE forum_replies REPLICA IDENTITY FULL;
 
 ALTER TABLE forum_replies ENABLE ROW LEVEL SECURITY;
 
+DROP POLICY IF EXISTS "replies_select_public" ON forum_replies;
 CREATE POLICY "replies_select_public"
   ON forum_replies FOR SELECT USING (true);
 
+DROP POLICY IF EXISTS "replies_insert_own" ON forum_replies;
 CREATE POLICY "replies_insert_own"
   ON forum_replies FOR INSERT WITH CHECK (auth.uid() = author_id);
 
+DROP POLICY IF EXISTS "replies_update_own" ON forum_replies;
 CREATE POLICY "replies_update_own"
   ON forum_replies FOR UPDATE USING (auth.uid() = author_id);
 
+DROP POLICY IF EXISTS "replies_delete_own" ON forum_replies;
 CREATE POLICY "replies_delete_own"
   ON forum_replies FOR DELETE USING (auth.uid() = author_id);

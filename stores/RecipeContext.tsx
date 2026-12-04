@@ -4,6 +4,7 @@ import React, {
   useContext,
   useEffect,
   useReducer,
+  useRef,
 } from "react";
 import {
   getInitialRecipeCatalog,
@@ -13,7 +14,7 @@ import {
   rowToRecipe,
   searchMeals,
 } from "@/lib/mealdb";
-import { getDb } from "@/lib/database";
+import { getDb, saveCachedRecipesBatch } from "@/lib/database";
 import type {
   CachedRecipeRow,
   Recipe,
@@ -95,31 +96,63 @@ const RecipeContext = createContext<RecipeContextValue | undefined>(undefined);
 
 export function RecipeProvider({ children }: { children: React.ReactNode }) {
   const [state, dispatch] = useReducer(recipeReducer, initialState);
+  const loadRecipeSeqRef = useRef(0);
+  const searchSeqRef = useRef(0);
+  const catalogRef = useRef(state.catalog);
+  const resultsRef = useRef(state.results);
+  const savedRecipesRef = useRef(state.savedRecipes);
+  const categoriesRef = useRef(state.categories);
 
-  const loadCatalog = useCallback(async () => {
+  useEffect(() => {
+    catalogRef.current = state.catalog;
+    resultsRef.current = state.results;
+    savedRecipesRef.current = state.savedRecipes;
+    categoriesRef.current = state.categories;
+  }, [state.catalog, state.results, state.savedRecipes, state.categories]);
+
+  const loadCatalog = useCallback(async (force = false) => {
     dispatch({ type: "SET_CATALOG_LOADING", loading: true });
     try {
-      const recipes = await getInitialRecipeCatalog();
-      const db = await getDb();
-      for (const recipe of recipes.slice(0, 80)) {
-        const row = recipeToRow(recipe);
-        await db.runAsync(
-          `INSERT OR REPLACE INTO cached_recipes
-           (id, title, category, area, instructions, thumbnail, ingredients, source, cached_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-          [
-            row.id,
-            row.title,
-            row.category,
-            row.area,
-            row.instructions,
-            row.thumbnail,
-            row.ingredients,
-            row.source,
-            row.cached_at,
-          ]
-        );
+      // Cache-first hydrate on non-forced boot when fresh complete recipes already exist
+      if (!force) {
+        try {
+          const db = await getDb();
+          const cachedRows = await db.getAllAsync<CachedRecipeRow>(
+            "SELECT * FROM cached_recipes WHERE title LIKE ?",
+            ["%%"]
+          );
+          const freshCutoff = Date.now() - 6 * 60 * 60 * 1000;
+          const freshRecipes = cachedRows
+            .filter(
+              (r) =>
+                r.cached_at >= freshCutoff &&
+                Boolean(r.instructions && r.instructions.trim())
+            )
+            .map(rowToRecipe);
+          if (freshRecipes.length >= 20) {
+            const dynamicCats = new Set<string>(DEFAULT_CATEGORIES);
+            for (const r of freshRecipes) {
+              if (r.category) dynamicCats.add(r.category);
+            }
+            dispatch({
+              type: "SET_CATALOG",
+              catalog: freshRecipes,
+              categories: [...dynamicCats].slice(0, 12),
+            });
+            return;
+          }
+        } catch {
+          // Fall through to network fetch
+        }
       }
+
+      const recipes = await getInitialRecipeCatalog();
+      // Only cache complete recipes (with instructions) in a single batched transaction
+      const completeRows = recipes
+        .filter((r) => Boolean(r.instructions && r.instructions.trim()))
+        .slice(0, 80)
+        .map(recipeToRow);
+      await saveCachedRecipesBatch(completeRows);
 
       const dynamicCats = new Set<string>(DEFAULT_CATEGORIES);
       for (const r of recipes) {
@@ -161,7 +194,7 @@ export function RecipeProvider({ children }: { children: React.ReactNode }) {
       if (category === "All") return;
 
       // Check if we already have enough items for this category in catalog
-      const matchingInCatalog = state.catalog.filter(
+      const matchingInCatalog = catalogRef.current.filter(
         (r) =>
           r.category.toLowerCase() === category.toLowerCase() ||
           r.area.toLowerCase() === category.toLowerCase() ||
@@ -174,23 +207,24 @@ export function RecipeProvider({ children }: { children: React.ReactNode }) {
         const extra = await getMealsByCategory(category);
         if (extra.length > 0) {
           const map = new Map<string, Recipe>();
-          for (const r of [...state.catalog, ...extra]) {
+          for (const r of [...catalogRef.current, ...extra]) {
             map.set(r.id, r);
           }
           dispatch({
             type: "SET_CATALOG",
             catalog: [...map.values()],
-            categories: state.categories,
+            categories: categoriesRef.current,
           });
         }
       } catch {
         // non-fatal
       }
     },
-    [state.catalog, state.categories]
+    []
   );
 
   const search = useCallback(async (query: string): Promise<void> => {
+    const seq = ++searchSeqRef.current;
     if (!query.trim()) {
       dispatch({ type: "CLEAR_RESULTS" });
       return;
@@ -198,28 +232,15 @@ export function RecipeProvider({ children }: { children: React.ReactNode }) {
     dispatch({ type: "SET_LOADING", loading: true });
     try {
       const recipes = await searchMeals(query);
-      const db = await getDb();
-      for (const recipe of recipes) {
-        const row = recipeToRow(recipe);
-        await db.runAsync(
-          `INSERT OR REPLACE INTO cached_recipes
-           (id, title, category, area, instructions, thumbnail, ingredients, source, cached_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-          [
-            row.id,
-            row.title,
-            row.category,
-            row.area,
-            row.instructions,
-            row.thumbnail,
-            row.ingredients,
-            row.source,
-            row.cached_at,
-          ]
-        );
-      }
+      if (seq !== searchSeqRef.current) return;
+      const completeRows = recipes
+        .filter((r) => Boolean(r.instructions && r.instructions.trim()))
+        .map(recipeToRow);
+      await saveCachedRecipesBatch(completeRows);
+      if (seq !== searchSeqRef.current) return;
       dispatch({ type: "SEARCH", results: recipes });
     } catch (e: unknown) {
+      if (seq !== searchSeqRef.current) return;
       dispatch({
         type: "SET_ERROR",
         error: e instanceof Error ? e.message : "Search failed.",
@@ -227,37 +248,58 @@ export function RecipeProvider({ children }: { children: React.ReactNode }) {
     }
   }, []);
 
-  const loadRecipe = useCallback(
-    async (id: string): Promise<void> => {
-      dispatch({ type: "SET_LOADING", loading: true });
-      try {
-        // Check memory catalog first for rich metadata
-        const inCatalog =
-          state.catalog.find((r) => r.id === id) ??
-          state.results.find((r) => r.id === id) ??
-          state.savedRecipes.find((r) => r.id === id);
-        if (inCatalog && inCatalog.instructions) {
+  const loadRecipe = useCallback(async (id: string): Promise<void> => {
+    const seq = ++loadRecipeSeqRef.current;
+    if (!id || !id.trim()) {
+      dispatch({ type: "SET_ERROR", error: "Recipe not found." });
+      return;
+    }
+    dispatch({ type: "SET_LOADING", loading: true });
+    try {
+      // Check in-memory lists first for complete recipes (must have instructions)
+      const inCatalog =
+        catalogRef.current.find((r) => r.id === id) ??
+        resultsRef.current.find((r) => r.id === id) ??
+        savedRecipesRef.current.find((r) => r.id === id);
+      if (inCatalog && inCatalog.instructions && inCatalog.instructions.trim()) {
+        if (seq === loadRecipeSeqRef.current) {
           dispatch({ type: "SELECT_RECIPE", recipe: inCatalog });
-          return;
         }
+        return;
+      }
 
-        const db = await getDb();
-        const cached = await db.getFirstAsync<CachedRecipeRow>(
-          "SELECT * FROM cached_recipes WHERE id = ?",
-          [id]
-        );
+      const db = await getDb();
+      const saved = await db.getFirstAsync<CachedRecipeRow>(
+        "SELECT * FROM saved_recipes WHERE id = ?",
+        [id]
+      );
+      if (saved && saved.instructions && saved.instructions.trim()) {
+        if (seq === loadRecipeSeqRef.current) {
+          dispatch({ type: "SELECT_RECIPE", recipe: rowToRecipe(saved) });
+        }
+        return;
+      }
 
-        if (cached) {
+      const cached = await db.getFirstAsync<CachedRecipeRow>(
+        "SELECT * FROM cached_recipes WHERE id = ?",
+        [id]
+      );
+
+      if (cached && cached.instructions && cached.instructions.trim()) {
+        if (seq === loadRecipeSeqRef.current) {
           dispatch({ type: "SELECT_RECIPE", recipe: rowToRecipe(cached) });
-          return;
         }
+        return;
+      }
 
-        const recipe = await getMealById(id);
-        if (!recipe) {
-          dispatch({ type: "SET_ERROR", error: "Recipe not found." });
-          return;
-        }
-        const row = recipeToRow(recipe);
+      const recipe = await getMealById(id);
+      if (seq !== loadRecipeSeqRef.current) return;
+      if (!recipe) {
+        dispatch({ type: "SET_ERROR", error: "Recipe not found." });
+        return;
+      }
+      const row = recipeToRow(recipe);
+      if (row.instructions && row.instructions.trim()) {
         await db.runAsync(
           `INSERT OR REPLACE INTO cached_recipes
            (id, title, category, area, instructions, thumbnail, ingredients, source, cached_at)
@@ -274,16 +316,19 @@ export function RecipeProvider({ children }: { children: React.ReactNode }) {
             row.cached_at,
           ]
         );
+      }
+      if (seq === loadRecipeSeqRef.current) {
         dispatch({ type: "SELECT_RECIPE", recipe });
-      } catch (e: unknown) {
+      }
+    } catch (e: unknown) {
+      if (seq === loadRecipeSeqRef.current) {
         dispatch({
           type: "SET_ERROR",
           error: e instanceof Error ? e.message : "Failed to load recipe.",
         });
       }
-    },
-    [state.catalog, state.results, state.savedRecipes]
-  );
+    }
+  }, []);
 
   async function saveRecipe(recipe: Recipe): Promise<void> {
     const db = await getDb();
@@ -304,35 +349,40 @@ export function RecipeProvider({ children }: { children: React.ReactNode }) {
         row.cached_at,
       ]
     );
-    await db.runAsync(
-      `INSERT OR REPLACE INTO cached_recipes
-       (id, title, category, area, instructions, thumbnail, ingredients, source, cached_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      [
-        row.id,
-        row.title,
-        row.category,
-        row.area,
-        row.instructions,
-        row.thumbnail,
-        row.ingredients,
-        row.source,
-        row.cached_at,
-      ]
-    );
+    if (row.instructions && row.instructions.trim()) {
+      await db.runAsync(
+        `INSERT OR REPLACE INTO cached_recipes
+         (id, title, category, area, instructions, thumbnail, ingredients, source, cached_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        [
+          row.id,
+          row.title,
+          row.category,
+          row.area,
+          row.instructions,
+          row.thumbnail,
+          row.ingredients,
+          row.source,
+          row.cached_at,
+        ]
+      );
+    }
     const updated = [
       recipe,
-      ...state.savedRecipes.filter((r) => r.id !== recipe.id),
+      ...savedRecipesRef.current.filter((r) => r.id !== recipe.id),
     ];
+    savedRecipesRef.current = updated;
     dispatch({ type: "SET_SAVED", recipes: updated });
   }
 
   async function removeSavedRecipe(id: string): Promise<void> {
     const db = await getDb();
     await db.runAsync("DELETE FROM saved_recipes WHERE id = ?", [id]);
+    const updated = savedRecipesRef.current.filter((r) => r.id !== id);
+    savedRecipesRef.current = updated;
     dispatch({
       type: "SET_SAVED",
-      recipes: state.savedRecipes.filter((r) => r.id !== id),
+      recipes: updated,
     });
   }
 

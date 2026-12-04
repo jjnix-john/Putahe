@@ -3,12 +3,13 @@ import React, {
   useContext,
   useEffect,
   useReducer,
+  useRef,
 } from "react";
-import { getDb } from "@/lib/database";
+import { getDb, saveCachedRecipesBatch } from "@/lib/database";
 import {
   deduplicateRecipes,
   getInitialRecipeCatalog,
-  getRecipesByIngredientName,
+  getRecipesForIngredients,
   recipeToRow,
   rowToRecipe,
 } from "@/lib/mealdb";
@@ -89,6 +90,13 @@ const PantryContext = createContext<PantryContextValue | undefined>(undefined);
 
 export function PantryProvider({ children }: { children: React.ReactNode }) {
   const [state, dispatch] = useReducer(pantryReducer, initialState);
+  const ingredientsRef = useRef<PantryIngredient[]>(state.ingredients);
+  const pendingAddKeysRef = useRef<Set<string>>(new Set());
+  const matchSeqRef = useRef(0);
+
+  useEffect(() => {
+    ingredientsRef.current = state.ingredients;
+  }, [state.ingredients]);
 
   // Load persisted ingredients from SQLite on mount
   useEffect(() => {
@@ -98,9 +106,11 @@ export function PantryProvider({ children }: { children: React.ReactNode }) {
         const rows = await db.getAllAsync<PantryIngredientRow>(
           "SELECT * FROM pantry_ingredients ORDER BY added_at DESC"
         );
+        const loaded = rows.map(rowToIngredient);
+        ingredientsRef.current = loaded;
         dispatch({
           type: "SET_INGREDIENTS",
-          ingredients: rows.map(rowToIngredient),
+          ingredients: loaded,
         });
       } catch {
         // Non-fatal: start with empty pantry list
@@ -117,10 +127,14 @@ export function PantryProvider({ children }: { children: React.ReactNode }) {
   ): Promise<void> {
     const trimmed = name.trim();
     if (!trimmed) return;
+    const normalizedKey = trimmed.toLowerCase();
 
-    // Avoid duplicate ingredient names
-    const existing = state.ingredients.find(
-      (i) => i.name.toLowerCase() === trimmed.toLowerCase()
+    // Prevent concurrent duplicate inserts for the same ingredient key
+    if (pendingAddKeysRef.current.has(normalizedKey)) return;
+
+    // Avoid duplicate ingredient names using latest ref state
+    const existing = ingredientsRef.current.find(
+      (i) => i.name.toLowerCase() === normalizedKey
     );
     if (existing) {
       if (!existing.isActive) {
@@ -129,20 +143,12 @@ export function PantryProvider({ children }: { children: React.ReactNode }) {
       return;
     }
 
-    const db = await getDb();
-    const id = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
-    const normalizedKey = trimmed.toLowerCase();
-    const now = Date.now();
-
-    await db.runAsync(
-      `INSERT INTO pantry_ingredients (id, name, normalized_key, quantity, unit, is_active, added_at)
-       VALUES (?, ?, ?, ?, ?, 1, ?)`,
-      [id, trimmed, normalizedKey, quantity ?? null, unit ?? null, now]
-    );
-
-    dispatch({
-      type: "ADD_INGREDIENT",
-      ingredient: {
+    pendingAddKeysRef.current.add(normalizedKey);
+    try {
+      const db = await getDb();
+      const id = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+      const now = Date.now();
+      const newIngredient: PantryIngredient = {
         id,
         name: trimmed,
         normalizedKey,
@@ -150,13 +156,28 @@ export function PantryProvider({ children }: { children: React.ReactNode }) {
         unit: unit ?? null,
         isActive: true,
         addedAt: now,
-      },
-    });
+      };
+
+      await db.runAsync(
+        `INSERT INTO pantry_ingredients (id, name, normalized_key, quantity, unit, is_active, added_at)
+         VALUES (?, ?, ?, ?, ?, 1, ?)`,
+        [id, trimmed, normalizedKey, quantity ?? null, unit ?? null, now]
+      );
+
+      ingredientsRef.current = [newIngredient, ...ingredientsRef.current];
+      dispatch({
+        type: "ADD_INGREDIENT",
+        ingredient: newIngredient,
+      });
+    } finally {
+      pendingAddKeysRef.current.delete(normalizedKey);
+    }
   }
 
   async function removeIngredient(id: string): Promise<void> {
     const db = await getDb();
     await db.runAsync("DELETE FROM pantry_ingredients WHERE id = ?", [id]);
+    ingredientsRef.current = ingredientsRef.current.filter((i) => i.id !== id);
     dispatch({ type: "REMOVE_INGREDIENT", id });
   }
 
@@ -165,6 +186,9 @@ export function PantryProvider({ children }: { children: React.ReactNode }) {
     await db.runAsync(
       "UPDATE pantry_ingredients SET is_active = CASE WHEN is_active = 1 THEN 0 ELSE 1 END WHERE id = ?",
       [id]
+    );
+    ingredientsRef.current = ingredientsRef.current.map((i) =>
+      i.id === id ? { ...i, isActive: !i.isActive } : i
     );
     dispatch({ type: "TOGGLE_INGREDIENT", id });
   }
@@ -176,7 +200,9 @@ export function PantryProvider({ children }: { children: React.ReactNode }) {
    * 3. Runs fuzzy ingredient matching and caches all matched recipes
    */
   async function findMatches(): Promise<void> {
-    const activeItems = state.ingredients.filter((i) => i.isActive);
+    const seq = ++matchSeqRef.current;
+    const currentIngredients = ingredientsRef.current;
+    const activeItems = currentIngredients.filter((i) => i.isActive);
     if (activeItems.length === 0) {
       dispatch({
         type: "SET_MATCH_RESULTS",
@@ -196,39 +222,24 @@ export function PantryProvider({ children }: { children: React.ReactNode }) {
       );
       const cachedRecipes = cachedRows.map(rowToRecipe);
 
-      // 2. Query recipes specifically matching up to 5 of the user's active ingredients in parallel
-      const topIngredientNames = activeItems.slice(0, 5).map((i) => i.name);
-      const [ingredientBatches, baseCatalog] = await Promise.all([
-        Promise.all(
-          topIngredientNames.map((ingName) => getRecipesByIngredientName(ingName))
-        ),
+      // 2. Query recipes matching up to 3 active ingredients with capped concurrency
+      const topIngredientNames = activeItems.slice(0, 3).map((i) => i.name);
+      const [targetedRecipes, baseCatalog] = await Promise.all([
+        getRecipesForIngredients(topIngredientNames),
         cachedRecipes.length >= 30
           ? Promise.resolve([] as Recipe[])
           : getInitialRecipeCatalog().catch(() => [] as Recipe[]),
       ]);
 
-      const targetedRecipes = ingredientBatches.flat();
+      if (seq !== matchSeqRef.current) return;
 
-      // Cache newly fetched targeted recipes in SQLite so Recipe Detail loads them instantly
-      for (const recipe of targetedRecipes) {
-        const row = recipeToRow(recipe);
-        await db.runAsync(
-          `INSERT OR REPLACE INTO cached_recipes
-           (id, title, category, area, instructions, thumbnail, ingredients, source, cached_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-          [
-            row.id,
-            row.title,
-            row.category,
-            row.area,
-            row.instructions,
-            row.thumbnail,
-            row.ingredients,
-            row.source,
-            row.cached_at,
-          ]
-        );
-      }
+      // Batch-cache newly fetched complete recipes in a single SQLite transaction
+      const completeRows = targetedRecipes
+        .filter((r) => Boolean(r.instructions && r.instructions.trim()))
+        .map(recipeToRow);
+      await saveCachedRecipesBatch(completeRows);
+
+      if (seq !== matchSeqRef.current) return;
 
       const pool = deduplicateRecipes([
         ...targetedRecipes,
@@ -236,13 +247,15 @@ export function PantryProvider({ children }: { children: React.ReactNode }) {
         ...baseCatalog,
       ]);
 
-      const results = matchRecipes(state.ingredients, pool);
+      const results = matchRecipes(ingredientsRef.current, pool);
       dispatch({ type: "SET_MATCH_RESULTS", results });
     } catch (e: unknown) {
-      dispatch({
-        type: "SET_ERROR",
-        error: e instanceof Error ? e.message : "Matching failed.",
-      });
+      if (seq === matchSeqRef.current) {
+        dispatch({
+          type: "SET_ERROR",
+          error: e instanceof Error ? e.message : "Matching failed.",
+        });
+      }
     }
   }
 

@@ -4,8 +4,10 @@ import type { CachedRecipeRow, PantryIngredientRow } from "@/types/index";
 
 // ─── Database version — bump this to trigger future migrations ───────────────
 const DB_VERSION = 1;
+const CACHE_TTL_MS = 7 * 24 * 60 * 60 * 1000; // 7 days
 
 let _db: SQLiteDatabase | null = null;
+let _dbPromise: Promise<SQLiteDatabase> | null = null;
 let _nativeUnavailable = false;
 
 // In-memory fallback store when the native ExpoSQLite binary is missing
@@ -87,12 +89,20 @@ const memoryDb = {
         cached_at: saved_at,
       });
     } else if (sql.startsWith("DELETE FROM SAVED_RECIPES")) {
-      const [id] = params as [string];
-      _memSaved.delete(id);
+      if (params.length === 0 || sql.includes("WHERE 1=1")) {
+        _memSaved.clear();
+      } else {
+        const [id] = params as [string];
+        _memSaved.delete(id);
+      }
     } else if (sql.startsWith("DELETE FROM CACHED_RECIPES")) {
-      const [cutoff] = params as [number];
-      for (const [k, v] of _memRecipes.entries()) {
-        if (v.cached_at < cutoff) _memRecipes.delete(k);
+      if (params.length === 0 || sql.includes("WHERE 1=1")) {
+        _memRecipes.clear();
+      } else {
+        const [cutoff] = params as [number];
+        for (const [k, v] of _memRecipes.entries()) {
+          if (v.cached_at < cutoff) _memRecipes.delete(k);
+        }
       }
     } else if (sql.startsWith("INSERT INTO PANTRY_INGREDIENTS")) {
       const [id, name, normalized_key, quantity, unit, added_at] = params as [
@@ -113,8 +123,23 @@ const memoryDb = {
         added_at,
       });
     } else if (sql.startsWith("DELETE FROM PANTRY_INGREDIENTS")) {
-      const [id] = params as [string];
-      _memPantry.delete(id);
+      if (params.length === 0 || sql.includes("WHERE 1=1")) {
+        _memPantry.clear();
+      } else {
+        const [id] = params as [string];
+        _memPantry.delete(id);
+      }
+    } else if (sql.startsWith("DELETE FROM DB_META")) {
+      if (sql.includes("KEY != 'VERSION'")) {
+        const version = _memMeta.get("version");
+        _memMeta.clear();
+        if (version !== undefined) _memMeta.set("version", version);
+      } else if (params.length > 0) {
+        const [key] = params as [string];
+        _memMeta.delete(key);
+      } else {
+        _memMeta.clear();
+      }
     } else if (sql.startsWith("UPDATE PANTRY_INGREDIENTS")) {
       const [id] = params as [string];
       const existing = _memPantry.get(id);
@@ -182,17 +207,25 @@ export async function getDb(): Promise<SQLiteDatabase> {
     _nativeUnavailable = true;
     return memoryDb;
   }
+  if (_dbPromise) return _dbPromise;
 
-  try {
-    // Lazy-require expo-sqlite so a missing native module does not crash at bundle load time
-    // eslint-disable-next-line @typescript-eslint/no-require-imports
-    const SQLite = require("expo-sqlite") as typeof import("expo-sqlite");
-    _db = await SQLite.openDatabaseAsync("putahe.db");
-    return _db;
-  } catch {
-    _nativeUnavailable = true;
-    return memoryDb;
-  }
+  _dbPromise = (async () => {
+    try {
+      // Lazy-require expo-sqlite so a missing native module does not crash at bundle load time
+      // eslint-disable-next-line @typescript-eslint/no-require-imports
+      const SQLite = require("expo-sqlite") as typeof import("expo-sqlite");
+      const opened = await SQLite.openDatabaseAsync("putahe.db");
+      _db = opened;
+      return opened;
+    } catch {
+      _nativeUnavailable = true;
+      return memoryDb;
+    } finally {
+      _dbPromise = null;
+    }
+  })();
+
+  return _dbPromise;
 }
 
 // ─── Schema ───────────────────────────────────────────────────────────────────
@@ -249,11 +282,29 @@ const CREATE_SAVED_RECIPES = `
 export async function initDatabase(): Promise<void> {
   const db = await getDb();
 
+  // Enable WAL mode on native SQLite for faster, safer concurrent reads/writes
+  if (!_nativeUnavailable) {
+    try {
+      await db.execAsync("PRAGMA journal_mode = WAL;");
+    } catch {
+      // Ignore on environments that do not support WAL
+    }
+  }
+
   // Create tables
   await db.execAsync(CREATE_CACHED_RECIPES);
   await db.execAsync(CREATE_PANTRY_INGREDIENTS);
   await db.execAsync(CREATE_DB_META);
   await db.execAsync(CREATE_SAVED_RECIPES);
+
+  // Prune stale recipe cache entries older than 7 days
+  try {
+    await db.runAsync("DELETE FROM cached_recipes WHERE cached_at < ?", [
+      Date.now() - CACHE_TTL_MS,
+    ]);
+  } catch {
+    // non-fatal
+  }
 
   // Simple version tracking for future migrations
   const row = await db.getFirstAsync<{ value: string }>(
@@ -268,4 +319,56 @@ export async function initDatabase(): Promise<void> {
     );
   }
   // Future: compare row.value to DB_VERSION and run incremental migrations
+}
+
+/**
+ * Batch-upsert cached recipes inside a single SQLite transaction (1 fsync instead of N).
+ */
+export async function saveCachedRecipesBatch(
+  rows: CachedRecipeRow[]
+): Promise<void> {
+  if (rows.length === 0) return;
+  const db = await getDb();
+  const upsertOne = async (row: CachedRecipeRow) => {
+    await db.runAsync(
+      `INSERT OR REPLACE INTO cached_recipes
+       (id, title, category, area, instructions, thumbnail, ingredients, source, cached_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [
+        row.id,
+        row.title,
+        row.category,
+        row.area,
+        row.instructions,
+        row.thumbnail,
+        row.ingredients,
+        row.source,
+        row.cached_at,
+      ]
+    );
+  };
+
+  if (!_nativeUnavailable && typeof db.withTransactionAsync === "function") {
+    await db.withTransactionAsync(async () => {
+      for (const row of rows) {
+        await upsertOne(row);
+      }
+    });
+  } else {
+    for (const row of rows) {
+      await upsertOne(row);
+    }
+  }
+}
+
+/**
+ * Wipe all user-scoped local SQLite/in-memory tables (used on sign-out and account deletion)
+ * so no companion, pantry, saved/snapped recipes, or local forum state leaks across accounts.
+ */
+export async function clearAllLocalUserData(): Promise<void> {
+  const db = await getDb();
+  await db.runAsync("DELETE FROM pantry_ingredients WHERE 1=1");
+  await db.runAsync("DELETE FROM saved_recipes WHERE 1=1");
+  await db.runAsync("DELETE FROM cached_recipes WHERE 1=1");
+  await db.runAsync("DELETE FROM db_meta WHERE key != 'version'");
 }

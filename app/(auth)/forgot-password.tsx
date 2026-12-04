@@ -10,29 +10,39 @@ import {
   TextInput,
   View,
 } from "react-native";
+import * as Linking from "expo-linking";
 import { router } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { supabase } from "@/lib/supabase";
 import { enforceRateLimit, toSafeErrorMessage } from "@/lib/security";
 import { SystemBackground } from "@/components/SystemBackground";
 
 export default function ForgotPasswordScreen() {
+  const insets = useSafeAreaInsets();
   const [email, setEmail] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [sent, setSent] = useState(false);
 
   async function handleResetPassword() {
-    if (!email.trim()) {
-      setError("Please enter your email address.");
+    if (loading) return;
+    const cleanEmail = email.trim().toLowerCase();
+    if (!cleanEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+      setSent(false);
+      setError("Please enter a valid email address.");
       return;
     }
     setError(null);
+    setSent(false);
     setLoading(true);
     try {
       enforceRateLimit("auth_reset_password", 3, 60_000);
       const { error: resetError } = await supabase.auth.resetPasswordForEmail(
-        email.trim().toLowerCase()
+        cleanEmail,
+        {
+          redirectTo: Linking.createURL("/reset-password"),
+        }
       );
       if (resetError) throw resetError;
       setSent(true);
@@ -49,17 +59,30 @@ export default function ForgotPasswordScreen() {
     <SystemBackground>
       <KeyboardAvoidingView
         style={styles.root}
-        behavior={Platform.OS === "ios" ? "padding" : undefined}
+        behavior={Platform.OS === "ios" ? "padding" : "height"}
       >
         <ScrollView
         style={styles.scrollView}
-        contentContainerStyle={styles.scrollContent}
+        contentContainerStyle={[
+          styles.scrollContent,
+          {
+            paddingTop: Math.max(24, insets.top + 12),
+            paddingBottom: Math.max(32, insets.bottom + 16),
+          },
+        ]}
         keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}
       >
         {/* Top bar with circular back button */}
         <View style={styles.topBar}>
-          <Pressable style={styles.backButton} onPress={() => router.back()}>
+          <Pressable
+            style={styles.backButton}
+            onPress={() =>
+              router.canGoBack()
+                ? router.back()
+                : router.replace("/(auth)/sign-in")
+            }
+          >
             <Ionicons name="chevron-back" size={20} color="#504B3A" />
           </Pressable>
         </View>
@@ -99,7 +122,10 @@ export default function ForgotPasswordScreen() {
               placeholder="Email address"
               placeholderTextColor="#7D8570"
               value={email}
-              onChangeText={setEmail}
+              onChangeText={(text) => {
+                setEmail(text);
+                if (sent) setSent(false);
+              }}
               autoCapitalize="none"
               keyboardType="email-address"
               autoComplete="email"
@@ -132,50 +158,6 @@ export default function ForgotPasswordScreen() {
 const styles = StyleSheet.create({
   root: {
     flex: 1,
-  },
-  backgroundLayer: {
-    position: "absolute",
-    top: 0,
-    left: 0,
-    right: 0,
-    bottom: 0,
-    overflow: "hidden",
-  },
-  topWaveLarge: {
-    position: "absolute",
-    top: -135,
-    left: -80,
-    width: 260,
-    height: 240,
-    borderRadius: 130,
-    backgroundColor: "#646F58",
-  },
-  topWaveSmall: {
-    position: "absolute",
-    top: -140,
-    left: 105,
-    width: 195,
-    height: 185,
-    borderRadius: 95,
-    backgroundColor: "#504B3A",
-  },
-  bottomWaveLarge: {
-    position: "absolute",
-    bottom: -140,
-    right: -70,
-    width: 250,
-    height: 230,
-    borderRadius: 125,
-    backgroundColor: "#504B3A",
-  },
-  bottomWaveSmall: {
-    position: "absolute",
-    bottom: -140,
-    right: 95,
-    width: 180,
-    height: 170,
-    borderRadius: 90,
-    backgroundColor: "#646F58",
   },
   scrollView: {
     flex: 1,

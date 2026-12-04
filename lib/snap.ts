@@ -1,4 +1,4 @@
-import * as ImageManipulator from "expo-image-manipulator";
+import { ImageManipulator, SaveFormat } from "expo-image-manipulator";
 import { supabase } from "@/lib/supabase";
 import {
   enforceRateLimit,
@@ -18,23 +18,27 @@ export async function compressImage(uri: string): Promise<{
   uri: string;
   base64: string;
 }> {
-  const result = await ImageManipulator.manipulateAsync(
-    uri,
-    [{ resize: { width: 800 } }],
-    {
+  const context = ImageManipulator.manipulate(uri);
+  context.resize({ width: 800 });
+  const rendered = await context.renderAsync();
+  try {
+    const result = await rendered.saveAsync({
       compress: 0.6,
-      format: ImageManipulator.SaveFormat.JPEG,
+      format: SaveFormat.JPEG,
       base64: true,
+    });
+
+    if (!result.base64) {
+      throw new Error("Could not prepare image for analysis.");
     }
-  );
 
-  if (!result.base64) {
-    throw new Error("Could not prepare image for analysis.");
+    validateImageUpload(result.base64, "image/jpeg");
+
+    return { uri: result.uri, base64: result.base64 };
+  } finally {
+    rendered.release();
+    context.release();
   }
-
-  validateImageUpload(result.base64, "image/jpeg");
-
-  return { uri: result.uri, base64: result.base64 };
 }
 
 // ─── Edge Function call ───────────────────────────────────────────────────────
@@ -57,7 +61,10 @@ export async function identifyDish(base64: string): Promise<SnapResult> {
   const {
     data: { session },
   } = await supabase.auth.getSession();
-  const bearerToken = session?.access_token || supabaseAnonKey || "";
+  const accessToken = session?.access_token;
+  if (!accessToken) {
+    throw new Error("AUTH_REQUIRED");
+  }
 
   const edgeFunctionUrl = `${supabaseUrl}/functions/v1/identify-dish`;
 
@@ -70,7 +77,7 @@ export async function identifyDish(base64: string): Promise<SnapResult> {
         headers: {
           "Content-Type": "application/json",
           ...(supabaseAnonKey ? { apikey: supabaseAnonKey } : {}),
-          ...(bearerToken ? { Authorization: `Bearer ${bearerToken}` } : {}),
+          Authorization: `Bearer ${accessToken}`,
         },
         body: JSON.stringify({ base64, mimeType: "image/jpeg" }),
       },
@@ -90,7 +97,7 @@ export async function identifyDish(base64: string): Promise<SnapResult> {
       throw new Error("SNAP_SERVICE_UNAVAILABLE");
     }
     if (response.status === 401) {
-      throw new Error("Please sign in to use AI dish analysis.");
+      throw new Error("AUTH_REQUIRED");
     }
     if (response.status === 429) {
       throw new Error(

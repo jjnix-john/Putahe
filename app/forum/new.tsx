@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { type ComponentRef, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Image,
@@ -13,10 +13,13 @@ import {
 } from "react-native";
 import { router, Stack, useLocalSearchParams } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useAuth } from "@/stores/AuthContext";
 import { getCompanionOption } from "@/lib/companions";
+import { formatChefName } from "@/lib/format";
 import { createThread } from "@/lib/forum";
 import { toSafeErrorMessage } from "@/lib/security";
+import { SystemBackground } from "@/components/SystemBackground";
 
 const QUICK_TAGS = [
   "Adobo",
@@ -31,6 +34,8 @@ const QUICK_TAGS = [
 export default function NewThreadScreen() {
   const { presetTag } = useLocalSearchParams<{ presetTag?: string }>();
   const { session, companion } = useAuth();
+  const insets = useSafeAreaInsets();
+  const bodyInputRef = useRef<ComponentRef<typeof TextInput>>(null);
   const [title, setTitle] = useState("");
   const [body, setBody] = useState("");
   const [recipeTag, setRecipeTag] = useState(
@@ -105,14 +110,20 @@ export default function NewThreadScreen() {
         }}
       />
 
-      <KeyboardAvoidingView
-        style={styles.root}
-        behavior={Platform.OS === "ios" ? "padding" : "height"}
-      >
-        <ScrollView
-          contentContainerStyle={styles.scrollContent}
-          keyboardShouldPersistTaps="handled"
+      <SystemBackground>
+        <KeyboardAvoidingView
+          style={styles.root}
+          behavior={Platform.OS === "ios" ? "padding" : "height"}
+          keyboardVerticalOffset={Platform.OS === "ios" ? insets.top + 44 : 0}
         >
+          <ScrollView
+            contentContainerStyle={[
+              styles.scrollContent,
+              { paddingBottom: Math.max(32, insets.bottom + 20) },
+            ]}
+            keyboardShouldPersistTaps="handled"
+          >
+            <View style={styles.card}>
           {/* Facebook-style Author Identity Row */}
           <View style={styles.authorRow}>
             <View
@@ -131,7 +142,9 @@ export default function NewThreadScreen() {
               />
             </View>
             <View>
-              <Text style={styles.authorName}>Chef {displayName}</Text>
+              <Text style={styles.authorName}>
+                {formatChefName(displayName)}
+              </Text>
               <View style={styles.privacyPill}>
                 <Ionicons name="earth" size={11} color="#646F58" />
                 <Text style={styles.privacyPillText}>Public · Community</Text>
@@ -150,15 +163,17 @@ export default function NewThreadScreen() {
           <TextInput
             style={styles.titleInput}
             placeholder="Give your post a catchy headline…"
-            placeholderTextColor="#7D8570"
+            placeholderTextColor="#5A6450"
             value={title}
             onChangeText={setTitle}
             maxLength={120}
             returnKeyType="next"
+            onSubmitEditing={() => bodyInputRef.current?.focus()}
           />
 
           {/* Main Post Body */}
           <TextInput
+            ref={bodyInputRef}
             style={styles.bodyInput}
             placeholder={`What's cooking, ${displayName}? Share a recipe tip, ask a question, or tell your kitchen story…`}
             placeholderTextColor="#7D8570"
@@ -257,8 +272,10 @@ export default function NewThreadScreen() {
               </Text>
             )}
           </Pressable>
-        </ScrollView>
-      </KeyboardAvoidingView>
+            </View>
+          </ScrollView>
+        </KeyboardAvoidingView>
+      </SystemBackground>
     </>
   );
 }
@@ -266,11 +283,17 @@ export default function NewThreadScreen() {
 const styles = StyleSheet.create({
   root: {
     flex: 1,
-    backgroundColor: "#FFFFFF",
   },
   scrollContent: {
     padding: 16,
     paddingBottom: 40,
+  },
+  card: {
+    backgroundColor: "rgba(255, 255, 255, 0.96)",
+    borderRadius: 22,
+    padding: 16,
+    borderWidth: 1,
+    borderColor: "#DCE4D8",
   },
   headerPostBtn: {
     backgroundColor: "#57E165",

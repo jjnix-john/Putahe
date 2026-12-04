@@ -4,15 +4,13 @@ import {
   Alert,
   FlatList,
   Image,
-  Modal,
   Pressable,
   RefreshControl,
   StyleSheet,
   Text,
-  TextInput,
   View,
 } from "react-native";
-import { router, Stack, useFocusEffect } from "expo-router";
+import { router, Tabs, useFocusEffect } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
 import { useAuth } from "@/stores/AuthContext";
 import {
@@ -24,9 +22,11 @@ import {
   togglePostLike,
   updatePost,
 } from "@/lib/forum";
+import { formatChefName } from "@/lib/format";
 import { toSafeErrorMessage } from "@/lib/security";
 import { supabase } from "@/lib/supabase";
 import { getCompanionOption } from "@/lib/companions";
+import { EditPostModal } from "@/components/EditPostModal";
 import { ThreadCard } from "@/components/ThreadCard";
 import { CompanionReaction } from "@/components/CompanionReaction";
 import { SystemBackground } from "@/components/SystemBackground";
@@ -52,6 +52,9 @@ export default function ForumScreen() {
   const [signingOut, setSigningOut] = useState(false);
   const [deletingAccount, setDeletingAccount] = useState(false);
   const channelRef = useRef<RealtimeChannel | null>(null);
+  const realtimeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const likingIdsRef = useRef<Set<string>>(new Set());
+  const hasLoadedOnceRef = useRef(false);
 
   // Edit Own Post Modal state
   const [editingPost, setEditingPost] = useState<ForumPost | null>(null);
@@ -98,67 +101,56 @@ export default function ForumScreen() {
   useFocusEffect(
     useCallback(() => {
       if (session && userId) {
-        loadAllForumData(true);
+        const silent = hasLoadedOnceRef.current;
+        hasLoadedOnceRef.current = true;
+        loadAllForumData(silent);
       }
     }, [session, userId, loadAllForumData])
   );
 
   useEffect(() => {
     if (!session || !userId) return;
-    let cancelled = false;
 
-    (async () => {
-      try {
-        const fetchedThreads = await getThreads(userId);
-        if (!cancelled) {
-          setThreads(fetchedThreads);
-          setError(null);
-        }
-        const ownPosts = fetchedThreads.filter((p) => p.author_id === userId);
-        const fetchedNotifs = await getNotifications(userId, ownPosts);
-        if (!cancelled) {
-          setNotifications(fetchedNotifs);
-        }
-      } catch (e: unknown) {
-        if (!cancelled) {
-          setError(toSafeErrorMessage(e, "Failed to load community."));
-        }
-      } finally {
-        if (!cancelled) {
-          setLoading(false);
-          setRefreshing(false);
-        }
+    const scheduleRealtimeRefresh = () => {
+      if (realtimeTimerRef.current) {
+        clearTimeout(realtimeTimerRef.current);
       }
-    })();
+      realtimeTimerRef.current = setTimeout(() => {
+        loadAllForumData(true);
+      }, 450);
+    };
 
     const channel = supabase
       .channel("forum_realtime_changes")
       .on(
         "postgres_changes",
         { event: "*", schema: "public", table: "forum_posts" },
-        () => loadAllForumData(true)
+        scheduleRealtimeRefresh
       )
       .on(
         "postgres_changes",
         { event: "*", schema: "public", table: "forum_replies" },
-        () => loadAllForumData(true)
+        scheduleRealtimeRefresh
       )
       .on(
         "postgres_changes",
         { event: "*", schema: "public", table: "forum_likes" },
-        () => loadAllForumData(true)
+        scheduleRealtimeRefresh
       )
       .on(
         "postgres_changes",
         { event: "*", schema: "public", table: "forum_notifications" },
-        () => loadAllForumData(true)
+        scheduleRealtimeRefresh
       )
       .subscribe();
 
     channelRef.current = channel;
 
     return () => {
-      cancelled = true;
+      if (realtimeTimerRef.current) {
+        clearTimeout(realtimeTimerRef.current);
+        realtimeTimerRef.current = null;
+      }
       if (channelRef.current) {
         supabase.removeChannel(channelRef.current);
         channelRef.current = null;
@@ -200,28 +192,42 @@ export default function ForumScreen() {
   // ─── Social & Management Handlers ───────────────────────────────────────────
 
   async function handleToggleLike(post: ForumPost) {
-    if (!userId) return;
-    const { liked, likeCount } = await togglePostLike(
-      post,
-      userId,
-      displayName
-    );
-    setThreads((prev) =>
-      prev.map((item) =>
-        item.id === post.id
-          ? { ...item, liked_by_me: liked, like_count: likeCount }
-          : item
-      )
-    );
-    const updatedNotifs = await getNotifications(userId, myPosts);
-    setNotifications(updatedNotifs);
+    if (!userId || likingIdsRef.current.has(post.id)) return;
+    likingIdsRef.current.add(post.id);
+    try {
+      const { liked, likeCount } = await togglePostLike(
+        post,
+        userId,
+        displayName
+      );
+      setThreads((prev) =>
+        prev.map((item) =>
+          item.id === post.id
+            ? { ...item, liked_by_me: liked, like_count: likeCount }
+            : item
+        )
+      );
+      const updatedNotifs = await getNotifications(userId, myPosts);
+      setNotifications(updatedNotifs);
+    } catch (e: unknown) {
+      Alert.alert(
+        "Notice",
+        toSafeErrorMessage(e, "Could not update like right now.")
+      );
+    } finally {
+      likingIdsRef.current.delete(post.id);
+    }
   }
 
   async function handleShare(post: ForumPost) {
-    await shareForumPost(post, userId, displayName);
-    if (userId) {
-      const updatedNotifs = await getNotifications(userId, myPosts);
-      setNotifications(updatedNotifs);
+    try {
+      await shareForumPost(post, userId, displayName);
+      if (userId) {
+        const updatedNotifs = await getNotifications(userId, myPosts);
+        setNotifications(updatedNotifs);
+      }
+    } catch {
+      // Share cancelled or unavailable
     }
   }
 
@@ -353,10 +359,13 @@ export default function ForumScreen() {
   }
 
   async function handleSignOut() {
+    if (signingOut) return;
     setSigningOut(true);
     try {
       await signOut();
-    } catch {
+    } catch (e: unknown) {
+      Alert.alert("Sign Out Failed", toSafeErrorMessage(e, "Could not sign out."));
+    } finally {
       setSigningOut(false);
     }
   }
@@ -380,7 +389,7 @@ export default function ForumScreen() {
 
   return (
     <>
-      <Stack.Screen
+      <Tabs.Screen
         options={{
           title: "Community",
           headerRight: () => (
@@ -508,6 +517,7 @@ export default function ForumScreen() {
                     <RefreshControl
                       refreshing={refreshing}
                       tintColor="#57E165"
+                      colors={["#57E165"]}
                       onRefresh={() => {
                         setRefreshing(true);
                         loadAllForumData(true);
@@ -699,7 +709,30 @@ export default function ForumScreen() {
 
           {/* ─── MODULE 2: SOCIAL PROFILE SECTION (MANAGE OWN POSTS) ────────── */}
           {activeTab === "profile" && (
-            <FlatList
+            <View style={styles.flexOne}>
+              {loading ? (
+                <View style={styles.centerBox}>
+                  <ActivityIndicator size="large" color="#57E165" />
+                </View>
+              ) : error ? (
+                <View style={styles.centerBox}>
+                  <View style={styles.stateCard}>
+                    <CompanionReaction
+                      mood="sad"
+                      size={110}
+                      title="Couldn't load your profile"
+                      subtitle={error}
+                    />
+                    <Pressable
+                      style={styles.retryBtn}
+                      onPress={() => loadAllForumData()}
+                    >
+                      <Text style={styles.retryBtnText}>Retry</Text>
+                    </Pressable>
+                  </View>
+                </View>
+              ) : (
+                <FlatList
               data={myPosts}
               keyExtractor={(item) => item.id}
               contentContainerStyle={styles.feedPadding}
@@ -708,6 +741,7 @@ export default function ForumScreen() {
                 <RefreshControl
                   refreshing={refreshing}
                   tintColor="#57E165"
+                  colors={["#57E165"]}
                   onRefresh={() => {
                     setRefreshing(true);
                     loadAllForumData(true);
@@ -782,7 +816,9 @@ export default function ForumScreen() {
                         </View>
                       </View>
 
-                      <Text style={styles.profileName}>Chef {displayName}</Text>
+                      <Text style={styles.profileName}>
+                        {formatChefName(displayName)}
+                      </Text>
                       <Text style={styles.profileBio}>
                         {companionOpt.defaultTitle} · {companionOpt.specialty}
                       </Text>
@@ -875,78 +911,23 @@ export default function ForumScreen() {
                 />
               )}
             />
+              )}
+            </View>
           )}
         </View>
 
-        {/* Edit Own Post Modal */}
-        <Modal
+        <EditPostModal
           visible={Boolean(editingPost)}
-          transparent
-          animationType="slide"
-          onRequestClose={() => setEditingPost(null)}
-        >
-          <View style={styles.modalBackdrop}>
-            <View style={styles.modalCard}>
-              <View style={styles.modalHeader}>
-                <Text style={styles.modalTitle}>Edit Post</Text>
-                <Pressable onPress={() => setEditingPost(null)} hitSlop={8}>
-                  <Ionicons name="close-circle" size={24} color="#7D8570" />
-                </Pressable>
-              </View>
-
-              <Text style={styles.inputLabel}>Headline</Text>
-              <TextInput
-                style={styles.modalInput}
-                value={editTitle}
-                onChangeText={setEditTitle}
-                placeholder="Post title"
-                placeholderTextColor="#7D8570"
-                maxLength={120}
-              />
-
-              <Text style={styles.inputLabel}>Post Content</Text>
-              <TextInput
-                style={[styles.modalInput, styles.modalTextarea]}
-                value={editBody}
-                onChangeText={setEditBody}
-                placeholder="Share your culinary thoughts…"
-                placeholderTextColor="#7D8570"
-                multiline
-                maxLength={2000}
-              />
-
-              <Text style={styles.inputLabel}>Recipe Tag (optional)</Text>
-              <TextInput
-                style={styles.modalInput}
-                value={editTag}
-                onChangeText={setEditTag}
-                placeholder="e.g. Adobo, Sinigang, Pasta"
-                placeholderTextColor="#7D8570"
-                maxLength={60}
-              />
-
-              <View style={styles.modalFooter}>
-                <Pressable
-                  onPress={() => setEditingPost(null)}
-                  style={styles.cancelModalBtn}
-                >
-                  <Text style={styles.cancelModalText}>Cancel</Text>
-                </Pressable>
-                <Pressable
-                  onPress={handleSaveEdit}
-                  disabled={savingEdit || !editTitle.trim() || !editBody.trim()}
-                  style={styles.saveModalBtn}
-                >
-                  {savingEdit ? (
-                    <ActivityIndicator size="small" color="#504B3A" />
-                  ) : (
-                    <Text style={styles.saveModalText}>Save Changes</Text>
-                  )}
-                </Pressable>
-              </View>
-            </View>
-          </View>
-        </Modal>
+          title={editTitle}
+          body={editBody}
+          tag={editTag}
+          saving={savingEdit}
+          onChangeTitle={setEditTitle}
+          onChangeBody={setEditBody}
+          onChangeTag={setEditTag}
+          onClose={() => setEditingPost(null)}
+          onSave={handleSaveEdit}
+        />
       </SystemBackground>
     </>
   );

@@ -1,6 +1,9 @@
+import { memo } from "react";
 import { Image, Pressable, StyleSheet, Text, View } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
+import { THEME } from "@/constants/theme";
 import { getCompanionOption } from "@/lib/companions";
+import { formatRelativeTime, getFallbackAvatarId } from "@/lib/format";
 import type { ForumPost } from "@/types/index";
 
 interface ThreadCardProps {
@@ -15,26 +18,7 @@ interface ThreadCardProps {
   onReport?: () => void;
 }
 
-function formatRelativeTime(isoString: string): string {
-  const diff = Date.now() - new Date(isoString).getTime();
-  const mins = Math.floor(diff / 60_000);
-  if (mins < 1) return "Just now";
-  if (mins < 60) return `${mins}m`;
-  const hours = Math.floor(mins / 60);
-  if (hours < 24) return `${hours}h`;
-  const days = Math.floor(hours / 24);
-  return `${days}d`;
-}
-
-function getFallbackAvatarId(authorId: string): string {
-  let hash = 0;
-  for (let i = 0; i < authorId.length; i++) {
-    hash = (hash * 31 + authorId.charCodeAt(i)) % 5;
-  }
-  return `companion-${(Math.abs(hash) % 5) + 1}`;
-}
-
-export function ThreadCard({
+export const ThreadCard = memo(function ThreadCard({
   post,
   isOwn = false,
   onPress,
@@ -105,6 +89,8 @@ export function ThreadCard({
                 onPress={onEdit}
                 hitSlop={8}
                 style={styles.subtleIconBtn}
+                accessibilityRole="button"
+                accessibilityLabel="Edit post"
               >
                 <Ionicons name="create-outline" size={17} color="#646F58" />
               </Pressable>
@@ -114,6 +100,8 @@ export function ThreadCard({
                 onPress={onDelete}
                 hitSlop={8}
                 style={styles.subtleIconBtn}
+                accessibilityRole="button"
+                accessibilityLabel="Delete post"
               >
                 <Ionicons name="trash-outline" size={17} color="#B91C1C" />
               </Pressable>
@@ -124,8 +112,10 @@ export function ThreadCard({
             onPress={onReport}
             hitSlop={8}
             style={styles.subtleIconBtn}
+            accessibilityRole="button"
+            accessibilityLabel="Report post"
           >
-            <Ionicons name="flag-outline" size={16} color="#7D8570" />
+            <Ionicons name="flag-outline" size={16} color={THEME.colors.textSecondary} />
           </Pressable>
         ) : null}
       </View>
@@ -143,7 +133,7 @@ export function ThreadCard({
         {post.recipe_tag ? (
           <View style={styles.tagRow}>
             <View style={styles.tagChip}>
-              <Ionicons name="restaurant-outline" size={12} color="#3AA346" />
+              <Ionicons name="restaurant-outline" size={12} color={THEME.colors.brandDark} />
               <Text style={styles.tagText}>#{post.recipe_tag}</Text>
             </View>
           </View>
@@ -218,7 +208,7 @@ export function ThreadCard({
       </View>
     </View>
   );
-}
+});
 
 const styles = StyleSheet.create({
   card: {
@@ -297,7 +287,7 @@ const styles = StyleSheet.create({
   },
   timeText: {
     fontSize: 12,
-    color: "#7D8570",
+    color: THEME.colors.textSecondary,
     fontWeight: "500",
   },
   ownerActions: {
@@ -350,7 +340,7 @@ const styles = StyleSheet.create({
   tagText: {
     fontSize: 12,
     fontWeight: "700",
-    color: "#2F9E44",
+    color: THEME.colors.brandDark,
   },
   engagementRow: {
     flexDirection: "row",
@@ -374,7 +364,7 @@ const styles = StyleSheet.create({
   },
   engagementText: {
     fontSize: 12.5,
-    color: "#7D8570",
+    color: THEME.colors.textSecondary,
     fontWeight: "600",
   },
   divider: {

@@ -38,10 +38,12 @@ CREATE TABLE IF NOT EXISTS forum_reports (
 
 ALTER TABLE forum_reports ENABLE ROW LEVEL SECURITY;
 
+DROP POLICY IF EXISTS "reports_insert_authenticated" ON forum_reports;
 CREATE POLICY "reports_insert_authenticated"
   ON forum_reports FOR INSERT
   WITH CHECK (auth.uid() = reporter_id);
 
+DROP POLICY IF EXISTS "reports_select_own" ON forum_reports;
 CREATE POLICY "reports_select_own"
   ON forum_reports FOR SELECT
   USING (auth.uid() = reporter_id);

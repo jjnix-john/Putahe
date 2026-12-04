@@ -13,29 +13,36 @@ import {
 } from "react-native";
 import { router } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useAuth } from "@/stores/AuthContext";
 import { toSafeErrorMessage } from "@/lib/security";
 import { SystemBackground } from "@/components/SystemBackground";
 
 export default function SignInScreen() {
-  const { signIn, companion } = useAuth();
+  const { signIn } = useAuth();
+  const insets = useSafeAreaInsets();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
-  const [rememberMe, setRememberMe] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   async function handleSignIn() {
-    if (!email.trim() || !password) {
+    if (loading) return;
+    const trimmedEmail = email.trim();
+    if (!trimmedEmail || !password) {
       setError("Please enter your email address and password.");
+      return;
+    }
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmedEmail)) {
+      setError("Please enter a valid email address.");
       return;
     }
     setError(null);
     setLoading(true);
     try {
-      await signIn(email.trim(), password);
-      if (!companion) {
+      const activeCompanion = await signIn(trimmedEmail, password);
+      if (!activeCompanion) {
         router.replace("/(auth)/companion-setup");
       } else {
         router.replace("/(tabs)");
@@ -60,11 +67,17 @@ export default function SignInScreen() {
     <SystemBackground>
       <KeyboardAvoidingView
         style={styles.root}
-        behavior={Platform.OS === "ios" ? "padding" : undefined}
+        behavior={Platform.OS === "ios" ? "padding" : "height"}
       >
         <ScrollView
         style={styles.scrollView}
-        contentContainerStyle={styles.scrollContent}
+        contentContainerStyle={[
+          styles.scrollContent,
+          {
+            paddingTop: Math.max(24, insets.top + 12),
+            paddingBottom: Math.max(32, insets.bottom + 16),
+          },
+        ]}
         keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}
       >
@@ -73,6 +86,8 @@ export default function SignInScreen() {
           <Pressable
             style={styles.backButton}
             onPress={() => router.replace("/(tabs)")}
+            accessibilityRole="button"
+            accessibilityLabel="Back to Discover"
           >
             <Ionicons name="chevron-back" size={20} color="#504B3A" />
           </Pressable>
@@ -84,8 +99,8 @@ export default function SignInScreen() {
           <View style={styles.headerSection}>
             <Text style={styles.title}>Log in</Text>
             <Text style={styles.subtitle}>
-              Enter your email and password to securely access your account and
-              manage your services.
+              Sign in to access your Cookbook, Snap AI kitchen, and the Putahe
+              Community.
             </Text>
           </View>
 
@@ -132,6 +147,8 @@ export default function SignInScreen() {
               onPress={() => setShowPassword((prev) => !prev)}
               hitSlop={10}
               style={styles.eyeButton}
+              accessibilityRole="button"
+              accessibilityLabel={showPassword ? "Hide password" : "Show password"}
             >
               <Ionicons
                 name={showPassword ? "eye-outline" : "eye-off-outline"}
@@ -141,27 +158,13 @@ export default function SignInScreen() {
             </Pressable>
           </View>
 
-          {/* Remember me & Forgot Password row */}
+          {/* Forgot Password link */}
           <View style={styles.optionsRow}>
             <Pressable
-              style={styles.rememberRow}
-              onPress={() => setRememberMe((prev) => !prev)}
+              onPress={() => router.push("/(auth)/forgot-password")}
+              hitSlop={8}
             >
-              <View
-                style={[
-                  styles.checkbox,
-                  rememberMe && styles.checkboxChecked,
-                ]}
-              >
-                {rememberMe && (
-                  <Ionicons name="checkmark" size={13} color="#504B3A" />
-                )}
-              </View>
-              <Text style={styles.rememberText}>Remember me</Text>
-            </Pressable>
-
-            <Pressable onPress={() => router.push("/(auth)/forgot-password")}>
-              <Text style={styles.forgotText}>Forgot Password</Text>
+              <Text style={styles.forgotText}>Forgot Password?</Text>
             </Pressable>
           </View>
 
@@ -229,50 +232,6 @@ export default function SignInScreen() {
 const styles = StyleSheet.create({
   root: {
     flex: 1,
-  },
-  backgroundLayer: {
-    position: "absolute",
-    top: 0,
-    left: 0,
-    right: 0,
-    bottom: 0,
-    overflow: "hidden",
-  },
-  topWaveLarge: {
-    position: "absolute",
-    top: -135,
-    left: -80,
-    width: 260,
-    height: 240,
-    borderRadius: 130,
-    backgroundColor: "#646F58",
-  },
-  topWaveSmall: {
-    position: "absolute",
-    top: -140,
-    left: 105,
-    width: 195,
-    height: 185,
-    borderRadius: 95,
-    backgroundColor: "#504B3A",
-  },
-  bottomWaveLarge: {
-    position: "absolute",
-    bottom: -140,
-    right: -70,
-    width: 250,
-    height: 230,
-    borderRadius: 125,
-    backgroundColor: "#504B3A",
-  },
-  bottomWaveSmall: {
-    position: "absolute",
-    bottom: -140,
-    right: 95,
-    width: 180,
-    height: 170,
-    borderRadius: 90,
-    backgroundColor: "#646F58",
   },
   scrollView: {
     flex: 1,
@@ -389,34 +348,10 @@ const styles = StyleSheet.create({
   optionsRow: {
     flexDirection: "row",
     alignItems: "center",
-    justifyContent: "space-between",
+    justifyContent: "flex-end",
     marginTop: 2,
     marginBottom: 22,
     paddingHorizontal: 4,
-  },
-  rememberRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 8,
-  },
-  checkbox: {
-    width: 18,
-    height: 18,
-    borderRadius: 4,
-    borderWidth: 1.5,
-    borderColor: "#7D8570",
-    backgroundColor: "#FFFFFF",
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  checkboxChecked: {
-    backgroundColor: "#57E165",
-    borderColor: "#57E165",
-  },
-  rememberText: {
-    fontSize: 12.5,
-    color: "#646F58",
-    fontWeight: "600",
   },
   forgotText: {
     fontSize: 12.5,

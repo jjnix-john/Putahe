@@ -1,5 +1,14 @@
-import { Image, Pressable, StyleSheet, Text, View } from "react-native";
+import { memo } from "react";
+import {
+  Image,
+  Pressable,
+  StyleSheet,
+  Text,
+  View,
+  type GestureResponderEvent,
+} from "react-native";
 import { Ionicons } from "@expo/vector-icons";
+import { THEME } from "@/constants/theme";
 import type { Recipe } from "@/types/index";
 
 interface RecipeCardProps {
@@ -12,7 +21,7 @@ interface RecipeCardProps {
   onToggleSave?: () => void;
 }
 
-export function RecipeCard({
+export const RecipeCard = memo(function RecipeCard({
   recipe,
   onPress,
   missingCount,
@@ -21,24 +30,49 @@ export function RecipeCard({
   isSaved,
   onToggleSave,
 }: RecipeCardProps) {
-  const totalTime =
-    (recipe.prepTimeMinutes ?? 15) + (recipe.cookTimeMinutes ?? 25);
-  const rating = recipe.rating ?? 4.8;
-  const difficulty = recipe.difficulty ?? "Easy";
+  const hasTime =
+    recipe.prepTimeMinutes !== undefined || recipe.cookTimeMinutes !== undefined;
+  const totalTime = hasTime
+    ? (recipe.prepTimeMinutes ?? 0) + (recipe.cookTimeMinutes ?? 0)
+    : null;
+  const rating = recipe.rating;
+  const difficulty = recipe.difficulty;
+
+  function handleBookmarkPress(e: GestureResponderEvent) {
+    e.stopPropagation?.();
+    onToggleSave?.();
+  }
 
   return (
-    <Pressable onPress={onPress} style={styles.card}>
-      {/* Thumbnail with rating pill */}
+    <Pressable
+      onPress={onPress}
+      style={styles.card}
+      accessibilityRole="button"
+      accessibilityLabel={`Open recipe ${recipe.title}`}
+    >
+      {/* Thumbnail with optional rating pill */}
       <View style={styles.thumbWrapper}>
-        <Image
-          source={{ uri: recipe.thumbnail }}
-          style={styles.thumb}
-          resizeMode="cover"
-        />
-        <View style={styles.ratingPill}>
-          <Ionicons name="star" size={10} color="#F59E0B" />
-          <Text style={styles.ratingText}>{rating.toFixed(1)}</Text>
-        </View>
+        {recipe.thumbnail ? (
+          <Image
+            source={{ uri: recipe.thumbnail }}
+            style={styles.thumb}
+            resizeMode="cover"
+          />
+        ) : (
+          <View style={styles.thumbFallback}>
+            <Ionicons
+              name="restaurant-outline"
+              size={28}
+              color={THEME.colors.textMuted}
+            />
+          </View>
+        )}
+        {rating !== undefined && (
+          <View style={styles.ratingPill}>
+            <Ionicons name="star" size={10} color="#D97706" />
+            <Text style={styles.ratingText}>{rating.toFixed(1)}</Text>
+          </View>
+        )}
       </View>
 
       {/* Content */}
@@ -49,14 +83,23 @@ export function RecipeCard({
           </Text>
           {onToggleSave && (
             <Pressable
-              onPress={onToggleSave}
-              hitSlop={8}
+              onPress={handleBookmarkPress}
+              hitSlop={10}
               style={styles.bookmarkBtn}
+              accessibilityRole="button"
+              accessibilityLabel={
+                isSaved
+                  ? `Remove ${recipe.title} from Cookbook`
+                  : `Save ${recipe.title} to Cookbook`
+              }
+              accessibilityState={{ selected: Boolean(isSaved) }}
             >
               <Ionicons
                 name={isSaved ? "bookmark" : "bookmark-outline"}
-                size={18}
-                color={isSaved ? "#57E165" : "#7D8570"}
+                size={19}
+                color={
+                  isSaved ? THEME.colors.brandDark : THEME.colors.textSecondary
+                }
               />
             </Pressable>
           )}
@@ -90,20 +133,36 @@ export function RecipeCard({
           )}
         </View>
 
-        {/* Footer meta: Cook time, difficulty, ingredient count */}
+        {/* Footer meta: real Cook time, difficulty, and ingredient count */}
         <View style={styles.metaRow}>
-          <View style={styles.metaItem}>
-            <Ionicons name="time-outline" size={13} color="#646F58" />
-            <Text style={styles.metaText}>{totalTime} min</Text>
-          </View>
-          <View style={styles.metaDot} />
-          <View style={styles.metaItem}>
-            <Ionicons name="flame-outline" size={13} color="#646F58" />
-            <Text style={styles.metaText}>{difficulty}</Text>
-          </View>
+          {totalTime !== null && totalTime > 0 && (
+            <View style={styles.metaItem}>
+              <Ionicons
+                name="time-outline"
+                size={13}
+                color={THEME.colors.textMuted}
+              />
+              <Text style={styles.metaText}>{totalTime} min</Text>
+            </View>
+          )}
+          {totalTime !== null && totalTime > 0 && difficulty && (
+            <View style={styles.metaDot} />
+          )}
+          {difficulty ? (
+            <View style={styles.metaItem}>
+              <Ionicons
+                name="flame-outline"
+                size={13}
+                color={THEME.colors.textMuted}
+              />
+              <Text style={styles.metaText}>{difficulty}</Text>
+            </View>
+          ) : null}
           {recipe.ingredients.length > 0 && (
             <>
-              <View style={styles.metaDot} />
+              {(totalTime !== null && totalTime > 0) || difficulty ? (
+                <View style={styles.metaDot} />
+              ) : null}
               <Text style={styles.metaText}>
                 {recipe.ingredients.length} items
               </Text>
@@ -113,7 +172,7 @@ export function RecipeCard({
       </View>
     </Pressable>
   );
-}
+});
 
 const styles = StyleSheet.create({
   card: {
@@ -138,6 +197,13 @@ const styles = StyleSheet.create({
   thumb: {
     width: "100%",
     height: "100%",
+  },
+  thumbFallback: {
+    width: "100%",
+    height: "100%",
+    backgroundColor: "#EDF2EA",
+    alignItems: "center",
+    justifyContent: "center",
   },
   ratingPill: {
     position: "absolute",
@@ -204,7 +270,7 @@ const styles = StyleSheet.create({
   areaText: {
     fontSize: 11,
     fontWeight: "600",
-    color: "#7D8570",
+    color: THEME.colors.textSecondary,
   },
   matchedBadge: {
     backgroundColor: "#DCFCE7",

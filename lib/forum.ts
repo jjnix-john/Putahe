@@ -19,6 +19,49 @@ import type {
 const LOCAL_LIKES_KEY = "forum_local_likes";
 const LOCAL_NOTIFS_KEY = "forum_local_notifications";
 const LOCAL_READ_IDS_KEY = "forum_local_read_notif_ids";
+const LOCAL_CLEARED_AT_KEY = "forum_local_notifs_cleared_at";
+
+function isMissingTableError(error: { code?: string } | null | undefined): boolean {
+  return error?.code === "42P01" || error?.code === "PGRST205";
+}
+
+function getNotificationKey(n: {
+  type: string;
+  post_id: string;
+  actor_id: string;
+  preview?: string;
+}): string {
+  return `${n.type}-${n.post_id}-${n.actor_id}-${(n.preview ?? "").slice(0, 90)}`;
+}
+
+async function getLocalClearedAt(): Promise<number> {
+  try {
+    const db = await getDb();
+    const row = await db.getFirstAsync<{ value: string }>(
+      "SELECT value FROM db_meta WHERE key = ?",
+      [LOCAL_CLEARED_AT_KEY]
+    );
+    if (row?.value) {
+      const ts = Number(row.value);
+      if (Number.isFinite(ts)) return ts;
+    }
+  } catch {
+    // ignore
+  }
+  return 0;
+}
+
+async function saveLocalClearedAt(ts: number): Promise<void> {
+  try {
+    const db = await getDb();
+    await db.runAsync(
+      "INSERT OR REPLACE INTO db_meta (key, value) VALUES (?, ?)",
+      [LOCAL_CLEARED_AT_KEY, String(ts)]
+    );
+  } catch {
+    // ignore
+  }
+}
 
 // Lightweight listener so the Community tab badge & header bell stay synced
 type UnreadListener = (count: number) => void;
@@ -152,24 +195,10 @@ export async function recordForumNotification(params: {
     created_at: new Date().toISOString(),
   };
 
-  // Always store locally so the user immediately sees activity in the Notifications module
+  // Store locally for immediate activity feedback; remote `forum_notifications`
+  // rows for likes & comments are generated server-side by Postgres triggers (Migration 004).
   const existing = await getLocalNotifications();
   await saveLocalNotifications([newNotif, ...existing]);
-
-  // Also try writing to Supabase `forum_notifications` table if migration 002 is applied
-  try {
-    await supabase.from("forum_notifications").insert({
-      recipient_id: params.recipientId,
-      actor_id: params.actorId,
-      actor_name: params.actorName,
-      type: params.type,
-      post_id: params.postId,
-      post_title: params.postTitle,
-      preview: params.preview ?? null,
-    });
-  } catch {
-    // Safe fallback if table hasn't been migrated yet
-  }
 }
 
 // ─── Threads ──────────────────────────────────────────────────────────────────
@@ -188,33 +217,42 @@ export async function getThreads(currentUserId?: string): Promise<ForumPost[]> {
       forum_replies ( count )
     `
     )
-    .order("created_at", { ascending: false });
+    .order("created_at", { ascending: false })
+    .limit(100);
 
   if (error) throw error;
 
+  const posts = data ?? [];
+  const postIds = posts.map((row) => row.id as string);
   const localLikes = await getLocalLikesMap();
 
-  // Also try reading remote forum_likes if the table exists
-  let remoteLikes: Array<{ post_id: string; user_id: string }> = [];
-  try {
-    const { data: likesData } = await supabase
+  // Read remote forum_likes scoped to the loaded posts (O(1) lookup map)
+  const remoteLikesByPost = new Map<string, string[]>();
+  let hasRemoteLikesTable = false;
+  if (postIds.length > 0) {
+    const { data: likesData, error: likesErr } = await supabase
       .from("forum_likes")
-      .select("post_id, user_id");
-    if (likesData) {
-      remoteLikes = likesData as Array<{ post_id: string; user_id: string }>;
+      .select("post_id, user_id")
+      .in("post_id", postIds);
+    if (!likesErr && likesData) {
+      hasRemoteLikesTable = true;
+      for (const l of likesData as { post_id: string; user_id: string }[]) {
+        const list = remoteLikesByPost.get(l.post_id) ?? [];
+        list.push(l.user_id);
+        remoteLikesByPost.set(l.post_id, list);
+      }
+    } else if (likesErr && !isMissingTableError(likesErr)) {
+      console.warn("Could not load forum_likes:", likesErr.code);
     }
-  } catch {
-    // Table may not exist yet; use localLikes
   }
 
-  return (data ?? []).map((row) => {
+  return posts.map((row) => {
     const postId = row.id as string;
-    const userSet = new Set<string>([
-      ...(localLikes[postId] ?? []),
-      ...remoteLikes
-        .filter((l) => l.post_id === postId)
-        .map((l) => l.user_id),
-    ]);
+    const userSet = new Set<string>(
+      hasRemoteLikesTable
+        ? (remoteLikesByPost.get(postId) ?? [])
+        : (localLikes[postId] ?? [])
+    );
 
     return {
       ...row,
@@ -255,22 +293,22 @@ export async function getThreadById(
   }
 
   const localLikes = await getLocalLikesMap();
-  const userSet = new Set<string>(localLikes[id] ?? []);
+  let userSet = new Set<string>(localLikes[id] ?? []);
 
-  try {
-    const { data: likesData } = await supabase
-      .from("forum_likes")
-      .select("user_id")
-      .eq("post_id", id);
-    for (const l of likesData ?? []) {
-      userSet.add((l as { user_id: string }).user_id);
-    }
-  } catch {
-    // ignore
+  const { data: likesData, error: likesErr } = await supabase
+    .from("forum_likes")
+    .select("user_id")
+    .eq("post_id", id);
+  if (!likesErr && likesData) {
+    userSet = new Set<string>(
+      (likesData as { user_id: string }[]).map((l) => l.user_id)
+    );
+  } else if (likesErr && !isMissingTableError(likesErr)) {
+    console.warn("Could not load post likes:", likesErr.code);
   }
 
   const row = data as unknown as ForumPost & {
-    forum_replies?: Array<{ count: number }>;
+    forum_replies?: { count: number }[];
   };
 
   return {
@@ -432,42 +470,50 @@ export async function togglePostLike(
   const wasLiked = post.liked_by_me || currentList.has(userId);
 
   if (wasLiked) {
+    const { error: deleteErr } = await supabase
+      .from("forum_likes")
+      .delete()
+      .eq("post_id", post.id)
+      .eq("user_id", userId);
+    if (deleteErr && !isMissingTableError(deleteErr)) {
+      throw new Error(
+        toSafeErrorMessage(deleteErr, "Could not update like right now.")
+      );
+    }
     currentList.delete(userId);
     localMap[post.id] = [...currentList];
     await saveLocalLikesMap(localMap);
-    try {
-      await supabase
-        .from("forum_likes")
-        .delete()
-        .eq("post_id", post.id)
-        .eq("user_id", userId);
-    } catch {
-      // ignore if table not migrated
-    }
     const nextCount = Math.max(0, (post.like_count ?? 1) - 1);
     return { liked: false, likeCount: nextCount };
   } else {
+    const { error: insertErr } = await supabase.from("forum_likes").insert({
+      post_id: post.id,
+      user_id: userId,
+    });
+    if (
+      insertErr &&
+      !isMissingTableError(insertErr) &&
+      insertErr.code !== "23505"
+    ) {
+      throw new Error(
+        toSafeErrorMessage(insertErr, "Could not like post right now.")
+      );
+    }
     currentList.add(userId);
     localMap[post.id] = [...currentList];
     await saveLocalLikesMap(localMap);
-    try {
-      await supabase.from("forum_likes").insert({
-        post_id: post.id,
-        user_id: userId,
-      });
-    } catch {
-      // ignore if table not migrated
-    }
 
-    await recordForumNotification({
-      recipientId: post.author_id,
-      actorId: userId,
-      actorName,
-      type: "like",
-      postId: post.id,
-      postTitle: post.title,
-      preview: `${actorName} liked "${post.title}"`,
-    });
+    if (post.author_id !== userId) {
+      await recordForumNotification({
+        recipientId: post.author_id,
+        actorId: userId,
+        actorName,
+        type: "like",
+        postId: post.id,
+        postTitle: post.title,
+        preview: `${actorName} liked "${post.title}"`,
+      });
+    }
 
     const nextCount = (post.like_count ?? 0) + 1;
     return { liked: true, likeCount: nextCount };
@@ -619,15 +665,22 @@ export async function reportForumContent(params: {
   } = await supabase.auth.getUser();
   if (!user) throw new Error("Please sign in to submit a report.");
 
-  try {
-    await supabase.from("forum_reports").insert({
-      reporter_id: user.id,
-      target_type: params.targetType,
-      target_id: params.targetId,
-      reason: cleanReason,
-    });
-  } catch {
-    // Also persist locally if migration 003 hasn't been applied on remote yet
+  const { error } = await supabase.from("forum_reports").insert({
+    reporter_id: user.id,
+    target_type: params.targetType,
+    target_id: params.targetId,
+    reason: cleanReason,
+  });
+
+  if (error) {
+    if (error.code === "23505") {
+      throw new Error("You have already reported this content.");
+    }
+    if (!isMissingTableError(error)) {
+      throw new Error(
+        toSafeErrorMessage(error, "Unable to submit report right now.")
+      );
+    }
   }
 }
 
@@ -641,43 +694,46 @@ export async function getNotifications(
   userId: string,
   myPosts: ForumPost[] = []
 ): Promise<ForumNotification[]> {
-  const localList = await getLocalNotifications();
+  const clearedAt = await getLocalClearedAt();
+  const localList = (await getLocalNotifications()).filter(
+    (n) => new Date(n.created_at).getTime() > clearedAt
+  );
   let remoteList: ForumNotification[] = [];
 
-  try {
-    const { data } = await supabase
-      .from("forum_notifications")
-      .select("*")
-      .eq("recipient_id", userId)
-      .order("created_at", { ascending: false })
-      .limit(40);
-    if (data) {
-      remoteList = data as unknown as ForumNotification[];
-    }
-  } catch {
-    // table may not exist yet
+  const { data: remoteData, error: remoteErr } = await supabase
+    .from("forum_notifications")
+    .select("*")
+    .eq("recipient_id", userId)
+    .order("created_at", { ascending: false })
+    .limit(40);
+  if (!remoteErr && remoteData) {
+    remoteList = remoteData as unknown as ForumNotification[];
+  } else if (remoteErr && !isMissingTableError(remoteErr)) {
+    throw remoteErr;
   }
 
-  // Also fetch recent replies on the user's own posts so incoming comments from other users always appear
+  // Also fetch recent replies from other users on the user's own posts (respecting clearedAt)
   const replyNotifs: ForumNotification[] = [];
   if (myPosts.length > 0) {
-    try {
-      const myPostIds = myPosts.map((p) => p.id);
-      const postTitleMap = new Map(myPosts.map((p) => [p.id, p.title]));
-      const { data: repliesData } = await supabase
-        .from("forum_replies")
-        .select(
-          `
-          id, post_id, author_id, body, created_at,
-          profiles ( id, display_name )
+    const myPostIds = myPosts.map((p) => p.id);
+    const postTitleMap = new Map(myPosts.map((p) => [p.id, p.title]));
+    const { data: repliesData, error: repliesErr } = await supabase
+      .from("forum_replies")
+      .select(
         `
-        )
-        .in("post_id", myPostIds)
-        .order("created_at", { ascending: false })
-        .limit(25);
+        id, post_id, author_id, body, created_at,
+        profiles ( id, display_name )
+      `
+      )
+      .in("post_id", myPostIds)
+      .neq("author_id", userId)
+      .order("created_at", { ascending: false })
+      .limit(25);
 
-      for (const r of repliesData ?? []) {
+    if (!repliesErr && repliesData) {
+      for (const r of repliesData) {
         const row = r as unknown as ForumReply;
+        if (new Date(row.created_at).getTime() <= clearedAt) continue;
         const actorName =
           row.profiles?.display_name ?? row.author_id.slice(0, 8);
         replyNotifs.push({
@@ -688,20 +744,18 @@ export async function getNotifications(
           type: "comment",
           post_id: row.post_id,
           post_title: postTitleMap.get(row.post_id) ?? "Your Post",
-          preview: row.body,
+          preview: row.body.slice(0, 120),
           is_read: false,
           created_at: row.created_at,
         });
       }
-    } catch {
-      // ignore
     }
   }
 
   const readIds = await getLocalReadIds();
   const map = new Map<string, ForumNotification>();
   for (const n of [...remoteList, ...localList, ...replyNotifs]) {
-    const key = `${n.type}-${n.post_id}-${n.actor_id}-${n.preview ?? ""}`;
+    const key = getNotificationKey(n);
     if (!map.has(key)) {
       map.set(key, {
         ...n,
@@ -723,7 +777,7 @@ export async function markNotificationRead(
   notification: ForumNotification,
   userId: string
 ): Promise<void> {
-  const key = `${notification.type}-${notification.post_id}-${notification.actor_id}-${notification.preview ?? ""}`;
+  const key = getNotificationKey(notification);
   const readIds = await getLocalReadIds();
   readIds.add(notification.id);
   readIds.add(key);
@@ -735,14 +789,15 @@ export async function markNotificationRead(
   );
   await saveLocalNotifications(updated);
 
-  try {
-    await supabase
+  if (!notification.id.startsWith("reply-") && notification.id.includes("-")) {
+    const { error } = await supabase
       .from("forum_notifications")
       .update({ is_read: true })
       .eq("id", notification.id)
       .eq("recipient_id", userId);
-  } catch {
-    // ignore if synthetic or local-only ID
+    if (error && !isMissingTableError(error)) {
+      console.warn("Could not mark remote notification read:", error.code);
+    }
   }
 }
 
@@ -754,7 +809,7 @@ export async function markAllNotificationsRead(
   const local = await getLocalNotifications();
   for (const n of [...local, ...currentNotifications]) {
     readIds.add(n.id);
-    readIds.add(`${n.type}-${n.post_id}-${n.actor_id}-${n.preview ?? ""}`);
+    readIds.add(getNotificationKey(n));
   }
   await saveLocalReadIds(readIds);
 
@@ -762,25 +817,26 @@ export async function markAllNotificationsRead(
   await saveLocalNotifications(updated);
   emitForumUnreadCount(0);
 
-  try {
-    await supabase
-      .from("forum_notifications")
-      .update({ is_read: true })
-      .eq("recipient_id", userId);
-  } catch {
-    // ignore
+  const { error } = await supabase
+    .from("forum_notifications")
+    .update({ is_read: true })
+    .eq("recipient_id", userId);
+  if (error && !isMissingTableError(error)) {
+    console.warn("Could not mark all remote notifications read:", error.code);
   }
 }
 
 export async function clearAllNotifications(userId: string): Promise<void> {
+  await saveLocalClearedAt(Date.now());
   await saveLocalNotifications([]);
   emitForumUnreadCount(0);
-  try {
-    await supabase
-      .from("forum_notifications")
-      .delete()
-      .eq("recipient_id", userId);
-  } catch {
-    // ignore
+  const { error } = await supabase
+    .from("forum_notifications")
+    .delete()
+    .eq("recipient_id", userId);
+  if (error && !isMissingTableError(error)) {
+    throw new Error(
+      toSafeErrorMessage(error, "Could not clear notifications right now.")
+    );
   }
 }

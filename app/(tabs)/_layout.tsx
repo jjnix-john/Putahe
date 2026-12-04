@@ -1,6 +1,8 @@
 import { useEffect, useState } from "react";
 import { Tabs } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { THEME } from "@/constants/theme";
 import { useAuth } from "@/stores/AuthContext";
 import {
   getNotifications,
@@ -10,6 +12,7 @@ import {
 
 export default function TabLayout() {
   const { session } = useAuth();
+  const insets = useSafeAreaInsets();
   const [forumUnread, setForumUnread] = useState(0);
 
   useEffect(() => {
@@ -40,18 +43,20 @@ export default function TabLayout() {
 
   const badgeCount = session?.user.id ? forumUnread : 0;
 
+  const bottomInset = Math.max(8, insets.bottom);
+
   return (
     <Tabs
       screenOptions={{
-        tabBarActiveTintColor: "#646F58",
-        tabBarInactiveTintColor: "#7D8570",
+        tabBarActiveTintColor: THEME.colors.textPrimary,
+        tabBarInactiveTintColor: THEME.colors.textSecondary,
         tabBarStyle: {
-          backgroundColor: "#FFFFFF",
-          borderTopColor: "#E8ECE4",
+          backgroundColor: THEME.colors.surface,
+          borderTopColor: THEME.colors.border,
           borderTopWidth: 1,
-          height: 64,
+          height: 56 + bottomInset,
           paddingTop: 6,
-          paddingBottom: 8,
+          paddingBottom: bottomInset,
         },
         tabBarLabelStyle: {
           fontSize: 11,
@@ -59,12 +64,12 @@ export default function TabLayout() {
           marginTop: 2,
         },
         headerStyle: {
-          backgroundColor: "#FFFFFF",
+          backgroundColor: THEME.colors.surface,
         },
-        headerTintColor: "#504B3A",
+        headerTintColor: THEME.colors.textPrimary,
         headerTitleStyle: {
           fontWeight: "700",
-          color: "#504B3A",
+          color: THEME.colors.textPrimary,
         },
         headerShadowVisible: false,
         headerShown: true,
@@ -75,11 +80,11 @@ export default function TabLayout() {
         options={{
           title: "Discover",
           tabBarLabel: "Discover",
-          tabBarIcon: ({ focused }) => (
+          tabBarIcon: ({ focused, color }) => (
             <Ionicons
               name={focused ? "home" : "home-outline"}
               size={22}
-              color={focused ? "#646F58" : "#7D8570"}
+              color={typeof color === "string" ? color : THEME.colors.textPrimary}
             />
           ),
         }}
@@ -89,11 +94,11 @@ export default function TabLayout() {
         options={{
           title: "Snap",
           tabBarLabel: "Snap",
-          tabBarIcon: ({ focused }) => (
+          tabBarIcon: ({ focused, color }) => (
             <Ionicons
               name={focused ? "camera" : "camera-outline"}
               size={22}
-              color={focused ? "#646F58" : "#7D8570"}
+              color={typeof color === "string" ? color : THEME.colors.textPrimary}
             />
           ),
         }}
@@ -103,11 +108,11 @@ export default function TabLayout() {
         options={{
           title: "Pantry",
           tabBarLabel: "Pantry",
-          tabBarIcon: ({ focused }) => (
+          tabBarIcon: ({ focused, color }) => (
             <Ionicons
               name={focused ? "leaf" : "leaf-outline"}
               size={22}
-              color={focused ? "#646F58" : "#7D8570"}
+              color={typeof color === "string" ? color : THEME.colors.textPrimary}
             />
           ),
         }}
@@ -117,11 +122,11 @@ export default function TabLayout() {
         options={{
           title: "Cookbook",
           tabBarLabel: "Cookbook",
-          tabBarIcon: ({ focused }) => (
+          tabBarIcon: ({ focused, color }) => (
             <Ionicons
               name={focused ? "book" : "book-outline"}
               size={22}
-              color={focused ? "#646F58" : "#7D8570"}
+              color={typeof color === "string" ? color : THEME.colors.textPrimary}
             />
           ),
         }}
@@ -134,16 +139,16 @@ export default function TabLayout() {
           tabBarBadge:
             badgeCount > 0 ? (badgeCount > 9 ? "9+" : badgeCount) : undefined,
           tabBarBadgeStyle: {
-            backgroundColor: "#57E165",
-            color: "#504B3A",
+            backgroundColor: THEME.colors.brand,
+            color: THEME.colors.textPrimary,
             fontSize: 10,
             fontWeight: "800",
           },
-          tabBarIcon: ({ focused }) => (
+          tabBarIcon: ({ focused, color }) => (
             <Ionicons
               name={focused ? "people" : "people-outline"}
               size={22}
-              color={focused ? "#646F58" : "#7D8570"}
+              color={typeof color === "string" ? color : THEME.colors.textPrimary}
             />
           ),
         }}

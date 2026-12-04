@@ -1,6 +1,7 @@
 import { useEffect } from "react";
 import { Image, StyleSheet, Text, View } from "react-native";
 import Animated, {
+  cancelAnimation,
   Easing,
   useAnimatedStyle,
   useSharedValue,
@@ -9,6 +10,7 @@ import Animated, {
   withTiming,
 } from "react-native-reanimated";
 import { useAuth } from "@/stores/AuthContext";
+import { formatChefName } from "@/lib/format";
 import {
   getCompanionMoodImage,
   getCompanionOption,
@@ -49,7 +51,9 @@ export function CompanionReaction({
   const activeIconId = iconIdOverride ?? companion?.iconId;
   const option = getCompanionOption(activeIconId);
   const spriteSource = getCompanionMoodImage(activeIconId, mood);
-  const chefName = companion?.name ? `Chef ${companion.name}` : option.defaultTitle;
+  const chefName = companion?.name
+    ? formatChefName(companion.name)
+    : option.defaultTitle;
 
   const floatY = useSharedValue(0);
 
@@ -70,6 +74,9 @@ export function CompanionReaction({
       -1,
       true
     );
+    return () => {
+      cancelAnimation(floatY);
+    };
   }, [mood, floatY]);
 
   const animStyle = useAnimatedStyle(() => ({

@@ -25,7 +25,7 @@ interface SearchResponse {
 }
 
 interface CategoryListResponse {
-  meals: Array<{ idMeal: string; strMeal: string; strMealThumb: string }> | null;
+  meals: { idMeal: string; strMeal: string; strMealThumb: string }[] | null;
 }
 
 // ─── Raw API types (DummyJSON Free Recipes API) ───────────────────────────────
@@ -394,6 +394,36 @@ function normalizeForkifySummary(
   };
 }
 
+function sanitizeHttpUrl(url?: string | null): string {
+  if (!url || typeof url !== "string") return "";
+  const trimmed = url.trim();
+  if (/^https?:\/\//i.test(trimmed)) return trimmed;
+  return "";
+}
+
+async function runWithConcurrency<T, R>(
+  items: T[],
+  limit: number,
+  worker: (item: T) => Promise<R>
+): Promise<R[]> {
+  const results: R[] = new Array(items.length);
+  let nextIdx = 0;
+
+  async function runWorker() {
+    while (nextIdx < items.length) {
+      const current = nextIdx++;
+      results[current] = await worker(items[current]);
+    }
+  }
+
+  const workers = Array.from(
+    { length: Math.min(limit, items.length) },
+    () => runWorker()
+  );
+  await Promise.all(workers);
+  return results;
+}
+
 function normalizeForkifyDetail(
   raw: ForkifyDetail,
   categoryHint = "Chef Special"
@@ -402,7 +432,7 @@ function normalizeForkifyDetail(
   const ingredients: Ingredient[] = (raw.ingredients ?? [])
     .map((ing) => {
       const qty =
-        ing.quantity !== null && ing.quantity !== undefined
+        typeof ing.quantity === "number" && Number.isFinite(ing.quantity)
           ? String(Number(ing.quantity.toFixed(2)))
           : "";
       const measure = [qty, ing.unit].filter(Boolean).join(" ").trim();
@@ -424,9 +454,9 @@ function normalizeForkifyDetail(
       raw.publisher || "Forkify",
       cookTime
     ),
-    thumbnail: normalizeForkifyImageUrl(raw.image_url),
+    thumbnail: sanitizeHttpUrl(normalizeForkifyImageUrl(raw.image_url)),
     ingredients,
-    source: raw.source_url || raw.publisher || "Forkify Open Recipes",
+    source: sanitizeHttpUrl(raw.source_url) || raw.publisher || "Forkify Open Recipes",
     prepTimeMinutes: 15,
     cookTimeMinutes: cookTime,
     servings: raw.servings || 4,
@@ -481,7 +511,7 @@ export async function getInitialRecipeCatalog(): Promise<Recipe[]> {
     .then((res) => (res.recipes ?? []).map(normalizeDummyRecipe))
     .catch(() => [] as Recipe[]);
 
-  const forkifyQueries: Array<{ q: string; cat: string }> = [
+  const forkifyQueries: { q: string; cat: string }[] = [
     { q: "chicken", cat: "Chicken" },
     { q: "pasta", cat: "Pasta" },
     { q: "beef", cat: "Beef" },
@@ -565,60 +595,74 @@ export async function searchMeals(query: string): Promise<Recipe[]> {
 export async function getRecipesByIngredientName(
   ingredientName: string
 ): Promise<Recipe[]> {
-  const term = ingredientName.trim();
-  if (!term) return [];
+  return getRecipesForIngredients([ingredientName]);
+}
 
-  // 1. Forkify search by ingredient + fetch full details for top 8 matches
-  const forkifyPromise = (async () => {
-    try {
-      const res = await fetchJson<ForkifySearchResponse>(
+/**
+ * Fetch recipes for up to 3 pantry ingredients with strict concurrency capping (<= 4 in-flight)
+ * and cross-ingredient ID deduplication so Pantry matching never causes a 100-request network storm.
+ */
+export async function getRecipesForIngredients(
+  ingredientNames: string[]
+): Promise<Recipe[]> {
+  const terms = ingredientNames
+    .map((n) => n.trim())
+    .filter(Boolean)
+    .slice(0, 3);
+  if (terms.length === 0) return [];
+
+  const forkifyIds = new Set<string>();
+  const mealDbIds = new Set<string>();
+
+  await runWithConcurrency(terms, 3, async (term) => {
+    const [fkRes, mdbRes] = await Promise.allSettled([
+      fetchJson<ForkifySearchResponse>(
         `${FORKIFY_BASE_URL}?search=${encodeURIComponent(term)}`
-      );
-      const summaries = (res.data?.recipes ?? []).slice(0, 8);
-      const settled = await Promise.allSettled(
-        summaries.map((s) =>
-          fetchJson<ForkifyDetailResponse>(`${FORKIFY_BASE_URL}/${s.id}`).then(
-            (d) =>
-              d.data?.recipe ? normalizeForkifyDetail(d.data.recipe) : null
-          )
-        )
-      );
-      return settled
-        .filter(
-          (r): r is PromiseFulfilledResult<Recipe> =>
-            r.status === "fulfilled" && r.value !== null
-        )
-        .map((r) => r.value);
-    } catch {
-      return [] as Recipe[];
-    }
-  })();
-
-  // 2. TheMealDB filter by ingredient (`filter.php?i=`) + lookup details for top 8
-  const mealDbPromise = (async () => {
-    try {
-      const data = await fetchJson<CategoryListResponse>(
+      ),
+      fetchJson<CategoryListResponse>(
         `${MEALDB_BASE_URL}/filter.php?i=${encodeURIComponent(term)}`
-      );
-      const ids = (data.meals ?? []).slice(0, 8).map((m) => m.idMeal);
-      const settled = await Promise.allSettled(ids.map((id) => getMealById(id)));
-      return settled
-        .filter(
-          (r): r is PromiseFulfilledResult<Recipe> =>
-            r.status === "fulfilled" && r.value !== null
-        )
-        .map((r) => r.value);
-    } catch {
-      return [] as Recipe[];
-    }
-  })();
+      ),
+    ]);
 
-  const [fkRecipes, mdbRecipes] = await Promise.all([
-    forkifyPromise,
-    mealDbPromise,
+    if (fkRes.status === "fulfilled") {
+      for (const s of (fkRes.value.data?.recipes ?? []).slice(0, 4)) {
+        forkifyIds.add(s.id);
+      }
+    }
+    if (mdbRes.status === "fulfilled") {
+      for (const m of (mdbRes.value.meals ?? []).slice(0, 4)) {
+        mealDbIds.add(m.idMeal);
+      }
+    }
+  });
+
+  const fkList = [...forkifyIds].slice(0, 10);
+  const mdbList = [...mealDbIds].slice(0, 10);
+
+  const [fkResults, mdbResults] = await Promise.all([
+    runWithConcurrency(fkList, 4, async (fkId) => {
+      try {
+        const d = await fetchJson<ForkifyDetailResponse>(
+          `${FORKIFY_BASE_URL}/${fkId}`
+        );
+        return d.data?.recipe ? normalizeForkifyDetail(d.data.recipe) : null;
+      } catch {
+        return null;
+      }
+    }),
+    runWithConcurrency(mdbList, 4, async (id) => {
+      try {
+        return await getMealById(id);
+      } catch {
+        return null;
+      }
+    }),
   ]);
 
-  return deduplicateRecipes([...fkRecipes, ...mdbRecipes]);
+  return deduplicateRecipes([
+    ...fkResults.filter((r): r is Recipe => r !== null),
+    ...mdbResults.filter((r): r is Recipe => r !== null),
+  ]);
 }
 
 /**

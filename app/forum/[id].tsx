@@ -1,11 +1,10 @@
-import { useEffect, useState } from "react";
+import { type ComponentRef, useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Alert,
   FlatList,
   Image,
   KeyboardAvoidingView,
-  Modal,
   Platform,
   Pressable,
   StyleSheet,
@@ -15,6 +14,7 @@ import {
 } from "react-native";
 import { router, Stack, useLocalSearchParams } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useAuth } from "@/stores/AuthContext";
 import {
   getThreadById,
@@ -28,34 +28,19 @@ import {
   updatePost,
 } from "@/lib/forum";
 import { getCompanionOption } from "@/lib/companions";
+import { formatRelativeTime, getFallbackAvatarId } from "@/lib/format";
 import { toSafeErrorMessage } from "@/lib/security";
+import { EditPostModal } from "@/components/EditPostModal";
 import { ReplyCard } from "@/components/ReplyCard";
 import { SystemBackground } from "@/components/SystemBackground";
 import type { ForumPost, ForumReply } from "@/types/index";
 
-function formatRelativeTime(isoString: string): string {
-  const diff = Date.now() - new Date(isoString).getTime();
-  const mins = Math.floor(diff / 60_000);
-  if (mins < 1) return "Just now";
-  if (mins < 60) return `${mins}m`;
-  const hours = Math.floor(mins / 60);
-  if (hours < 24) return `${hours}h`;
-  const days = Math.floor(hours / 24);
-  return `${days}d`;
-}
-
-function getFallbackAvatarId(authorId: string): string {
-  let hash = 0;
-  for (let i = 0; i < authorId.length; i++) {
-    hash = (hash * 31 + authorId.charCodeAt(i)) % 5;
-  }
-  return `companion-${(Math.abs(hash) % 5) + 1}`;
-}
-
 export default function ThreadDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const { session, companion } = useAuth();
-  const [focusReply, setFocusReply] = useState(false);
+  const insets = useSafeAreaInsets();
+  const commentInputRef = useRef<ComponentRef<typeof TextInput>>(null);
+  const likingRef = useRef(false);
 
   const [post, setPost] = useState<ForumPost | null>(null);
   const [replies, setReplies] = useState<ForumReply[]>([]);
@@ -110,18 +95,29 @@ export default function ThreadDetailScreen() {
   }, [id, userId]);
 
   async function handleToggleLike() {
-    if (!post || !userId) return;
-    const { liked, likeCount } = await togglePostLike(post, userId, actorName);
-    setPost((prev) =>
-      prev
-        ? { ...prev, liked_by_me: liked, like_count: likeCount }
-        : prev
-    );
+    if (!post || !userId || likingRef.current) return;
+    likingRef.current = true;
+    try {
+      const { liked, likeCount } = await togglePostLike(post, userId, actorName);
+      setPost((prev) =>
+        prev
+          ? { ...prev, liked_by_me: liked, like_count: likeCount }
+          : prev
+      );
+    } catch (e: unknown) {
+      setError(toSafeErrorMessage(e, "Could not update like right now."));
+    } finally {
+      likingRef.current = false;
+    }
   }
 
   async function handleShare() {
     if (!post) return;
-    await shareForumPost(post, userId, actorName);
+    try {
+      await shareForumPost(post, userId, actorName);
+    } catch {
+      // Share cancelled or unavailable
+    }
   }
 
   function handleOpenEdit() {
@@ -302,7 +298,16 @@ export default function ThreadDetailScreen() {
   if (loadingPost) {
     return (
       <>
-        <Stack.Screen options={{ title: "Post", headerShown: true }} />
+        <Stack.Screen
+          options={{
+            title: "Post",
+            headerShown: true,
+            headerStyle: { backgroundColor: "#FFFFFF" },
+            headerTintColor: "#504B3A",
+            headerTitleStyle: { color: "#504B3A", fontWeight: "800" },
+            headerShadowVisible: false,
+          }}
+        />
         <SystemBackground>
           <View style={styles.centerBox}>
             <ActivityIndicator size="large" color="#57E165" />
@@ -315,14 +320,25 @@ export default function ThreadDetailScreen() {
   if (!post) {
     return (
       <>
-        <Stack.Screen options={{ title: "Post", headerShown: true }} />
+        <Stack.Screen
+          options={{
+            title: "Post",
+            headerShown: true,
+            headerStyle: { backgroundColor: "#FFFFFF" },
+            headerTintColor: "#504B3A",
+            headerTitleStyle: { color: "#504B3A", fontWeight: "800" },
+            headerShadowVisible: false,
+          }}
+        />
         <SystemBackground>
           <View style={styles.centerBox}>
             <View style={styles.notFoundCard}>
               <Text style={styles.notFoundText}>Post not found.</Text>
               <Pressable
                 style={styles.goBackBtn}
-                onPress={() => router.back()}
+                onPress={() =>
+                  router.canGoBack() ? router.back() : router.replace("/(tabs)/forum")
+                }
               >
                 <Text style={styles.goBackBtnText}>Go Back</Text>
               </Pressable>
@@ -359,7 +375,7 @@ export default function ThreadDetailScreen() {
         <KeyboardAvoidingView
           style={styles.flexOne}
           behavior={Platform.OS === "ios" ? "padding" : "height"}
-          keyboardVerticalOffset={80}
+          keyboardVerticalOffset={Platform.OS === "ios" ? insets.top + 44 : 0}
         >
           <FlatList
             data={replies}
@@ -516,7 +532,7 @@ export default function ThreadDetailScreen() {
                     </Pressable>
 
                     <Pressable
-                      onPress={() => setFocusReply(true)}
+                      onPress={() => commentInputRef.current?.focus()}
                       style={styles.socialBtn}
                     >
                       <Ionicons
@@ -555,6 +571,7 @@ export default function ThreadDetailScreen() {
               <ReplyCard
                 reply={item}
                 isOwn={userId === item.author_id}
+                isPostAuthor={item.author_id === post.author_id}
                 onDelete={() => handleDeleteReply(item.id)}
                 onReport={
                   userId !== item.author_id
@@ -566,7 +583,12 @@ export default function ThreadDetailScreen() {
           />
 
           {/* Facebook-style Bottom Comment Composer */}
-          <View style={styles.composerBar}>
+          <View
+            style={[
+              styles.composerBar,
+              { paddingBottom: Math.max(10, insets.bottom) },
+            ]}
+          >
             <View
               style={[
                 styles.composerAvatar,
@@ -583,8 +605,7 @@ export default function ThreadDetailScreen() {
               />
             </View>
             <TextInput
-              key={focusReply ? "focused" : "default"}
-              autoFocus={focusReply}
+              ref={commentInputRef}
               style={styles.commentInput}
               placeholder="Write a comment…"
               placeholderTextColor="#7D8570"
@@ -610,75 +631,18 @@ export default function ThreadDetailScreen() {
           </View>
         </KeyboardAvoidingView>
 
-        {/* Edit Post Modal */}
-        <Modal
+        <EditPostModal
           visible={editing}
-          transparent
-          animationType="slide"
-          onRequestClose={() => setEditing(false)}
-        >
-          <View style={styles.modalBackdrop}>
-            <View style={styles.modalCard}>
-              <View style={styles.modalHeader}>
-                <Text style={styles.modalTitle}>Edit Post</Text>
-                <Pressable onPress={() => setEditing(false)} hitSlop={8}>
-                  <Ionicons name="close-circle" size={24} color="#7D8570" />
-                </Pressable>
-              </View>
-
-              <Text style={styles.inputLabel}>Headline</Text>
-              <TextInput
-                style={styles.modalInput}
-                value={editTitle}
-                onChangeText={setEditTitle}
-                placeholder="Post title"
-                placeholderTextColor="#7D8570"
-                maxLength={120}
-              />
-
-              <Text style={styles.inputLabel}>Post Content</Text>
-              <TextInput
-                style={[styles.modalInput, styles.modalTextarea]}
-                value={editBody}
-                onChangeText={setEditBody}
-                placeholder="Share your culinary thoughts…"
-                placeholderTextColor="#7D8570"
-                multiline
-                maxLength={2000}
-              />
-
-              <Text style={styles.inputLabel}>Recipe Tag (optional)</Text>
-              <TextInput
-                style={styles.modalInput}
-                value={editTag}
-                onChangeText={setEditTag}
-                placeholder="e.g. Adobo, Sinigang, Pasta"
-                placeholderTextColor="#7D8570"
-                maxLength={60}
-              />
-
-              <View style={styles.modalFooter}>
-                <Pressable
-                  onPress={() => setEditing(false)}
-                  style={styles.cancelModalBtn}
-                >
-                  <Text style={styles.cancelModalText}>Cancel</Text>
-                </Pressable>
-                <Pressable
-                  onPress={handleSaveEdit}
-                  disabled={savingEdit || !editTitle.trim() || !editBody.trim()}
-                  style={styles.saveModalBtn}
-                >
-                  {savingEdit ? (
-                    <ActivityIndicator size="small" color="#504B3A" />
-                  ) : (
-                    <Text style={styles.saveModalText}>Save Changes</Text>
-                  )}
-                </Pressable>
-              </View>
-            </View>
-          </View>
-        </Modal>
+          title={editTitle}
+          body={editBody}
+          tag={editTag}
+          saving={savingEdit}
+          onChangeTitle={setEditTitle}
+          onChangeBody={setEditBody}
+          onChangeTag={setEditTag}
+          onClose={() => setEditing(false)}
+          onSave={handleSaveEdit}
+        />
       </SystemBackground>
     </>
   );

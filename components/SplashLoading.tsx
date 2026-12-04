@@ -1,6 +1,7 @@
 import { useEffect } from "react";
 import { Image, StyleSheet, View } from "react-native";
 import Animated, {
+  cancelAnimation,
   Easing,
   useAnimatedStyle,
   useSharedValue,
@@ -55,10 +56,15 @@ export function SplashLoading() {
       -1,
       true
     );
+
+    return () => {
+      cancelAnimation(progress);
+      cancelAnimation(pulse);
+    };
   }, [progress, pulse]);
 
   const barStyle = useAnimatedStyle(() => ({
-    width: `${Math.round(progress.value * 100)}%`,
+    transform: [{ scaleX: progress.value }],
   }));
 
   const logoStyle = useAnimatedStyle(() => ({
@@ -94,46 +100,6 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     paddingHorizontal: 36,
   },
-  topBlobDark: {
-    position: "absolute",
-    top: -110,
-    left: -80,
-    width: 240,
-    height: 240,
-    borderRadius: 120,
-    backgroundColor: "#646F58",
-    opacity: 0.15,
-  },
-  topBlobOlive: {
-    position: "absolute",
-    top: -90,
-    left: 60,
-    width: 170,
-    height: 170,
-    borderRadius: 85,
-    backgroundColor: "#7D8570",
-    opacity: 0.12,
-  },
-  bottomBlobDark: {
-    position: "absolute",
-    bottom: -110,
-    right: -70,
-    width: 230,
-    height: 230,
-    borderRadius: 115,
-    backgroundColor: "#504B3A",
-    opacity: 0.14,
-  },
-  bottomBlobGreen: {
-    position: "absolute",
-    bottom: -95,
-    right: 65,
-    width: 160,
-    height: 160,
-    borderRadius: 80,
-    backgroundColor: "#57E165",
-    opacity: 0.18,
-  },
   logoWrapper: {
     width: 260,
     height: 260,
@@ -160,8 +126,10 @@ const styles = StyleSheet.create({
     borderColor: "#DCE2D5",
   },
   fill: {
+    width: "100%",
     height: "100%",
     backgroundColor: "#57E165",
     borderRadius: 999,
+    transformOrigin: "left",
   },
 });

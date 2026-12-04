@@ -15,7 +15,9 @@ import { router } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
 import { useRecipes } from "@/stores/RecipeContext";
 import { useAuth } from "@/stores/AuthContext";
+import { THEME } from "@/constants/theme";
 import { getCompanionMoodImage, getCompanionOption } from "@/lib/companions";
+import { formatChefName } from "@/lib/format";
 import { RecipeCard } from "@/components/RecipeCard";
 import { CompanionReaction } from "@/components/CompanionReaction";
 import { SystemBackground } from "@/components/SystemBackground";
@@ -54,15 +56,18 @@ export default function DiscoverScreen() {
   const companionOption = getCompanionOption(companion?.iconId);
 
   const [query, setQuery] = useState("");
+  const [submittedQuery, setSubmittedQuery] = useState("");
   const [refreshing, setRefreshing] = useState(false);
 
   const handleSearch = useCallback(
     (overrideQuery?: string) => {
       const q = (overrideQuery ?? query).trim();
       if (!q) {
+        setSubmittedQuery("");
         clearResults();
         return;
       }
+      setSubmittedQuery(q);
       search(q);
     },
     [query, search, clearResults]
@@ -70,6 +75,7 @@ export default function DiscoverScreen() {
 
   const handleClear = useCallback(() => {
     setQuery("");
+    setSubmittedQuery("");
     clearResults();
   }, [clearResults]);
 
@@ -79,10 +85,14 @@ export default function DiscoverScreen() {
 
   const handleToggleSave = useCallback(
     async (recipe: Recipe) => {
-      if (isRecipeSaved(recipe.id)) {
-        await removeSavedRecipe(recipe.id);
-      } else {
-        await saveRecipe(recipe);
+      try {
+        if (isRecipeSaved(recipe.id)) {
+          await removeSavedRecipe(recipe.id);
+        } else {
+          await saveRecipe(recipe);
+        }
+      } catch {
+        // non-fatal
       }
     },
     [isRecipeSaved, removeSavedRecipe, saveRecipe]
@@ -103,9 +113,8 @@ export default function DiscoverScreen() {
     return catalog.slice(0, 8);
   }, [catalog]);
 
-  const isSearching = query.trim().length > 0 && (results.length > 0 || loading);
-  const displayedRecipes =
-    query.trim().length > 0 && results.length > 0 ? results : filteredCatalog;
+  const isSearching = submittedQuery.length > 0;
+  const displayedRecipes = isSearching ? results : filteredCatalog;
 
   // Dynamic companion mood in the Discover header based on live app state
   const headerMood =
@@ -113,9 +122,9 @@ export default function DiscoverScreen() {
       ? "curious"
       : error
         ? "sad"
-        : query.trim().length > 0 && results.length === 0
+        : isSearching && results.length === 0
           ? "sad"
-          : query.trim().length > 0 && results.length > 0
+          : isSearching && results.length > 0
             ? "discovering"
             : selectedCategory !== "All"
               ? "amazed"
@@ -156,7 +165,7 @@ export default function DiscoverScreen() {
                 <View style={styles.greetingTagRow}>
                   <Text style={styles.greetingLabel}>
                     {companion
-                      ? `CHEF ${companion.name.toUpperCase()}`
+                      ? formatChefName(companion.name).toUpperCase()
                       : "CHOOSE YOUR CHEF"}
                   </Text>
                   <Ionicons name="pencil" size={11} color="#646F58" />
@@ -172,6 +181,8 @@ export default function DiscoverScreen() {
             <Pressable
               style={styles.snapQuickBtn}
               onPress={() => router.push("/(tabs)/snap")}
+              accessibilityRole="button"
+              accessibilityLabel="Snap a dish photo"
             >
               <Ionicons name="camera" size={18} color="#504B3A" />
             </Pressable>
@@ -193,15 +204,23 @@ export default function DiscoverScreen() {
                 value={query}
                 onChangeText={(text) => {
                   setQuery(text);
-                  if (!text.trim()) clearResults();
+                  if (!text.trim()) {
+                    setSubmittedQuery("");
+                    clearResults();
+                  }
                 }}
                 onSubmitEditing={() => handleSearch()}
                 returnKeyType="search"
                 autoCapitalize="none"
               />
               {query.length > 0 && (
-                <Pressable onPress={handleClear} hitSlop={8}>
-                  <Ionicons name="close-circle" size={18} color="#7D8570" />
+                <Pressable
+                  onPress={handleClear}
+                  hitSlop={8}
+                  accessibilityRole="button"
+                  accessibilityLabel="Clear search query"
+                >
+                  <Ionicons name="close-circle" size={18} color={THEME.colors.textSecondary} />
                 </Pressable>
               )}
             </View>
@@ -218,32 +237,36 @@ export default function DiscoverScreen() {
         {/* Main Discover Feed */}
         {loading || (catalogLoading && catalog.length === 0) ? (
           <View style={styles.centerBox}>
-            <CompanionReaction
-              mood="curious"
-              size={130}
-              title="Searching the recipe books…"
-              subtitle="Your companion is gathering delicious dishes for you."
-            />
-            <ActivityIndicator
-              size="small"
-              color="#57E165"
-              style={{ marginTop: 12 }}
-            />
+            <View style={styles.stateCard}>
+              <CompanionReaction
+                mood="curious"
+                size={130}
+                title="Searching the recipe books…"
+                subtitle="Your companion is gathering delicious dishes for you."
+              />
+              <ActivityIndicator
+                size="small"
+                color="#57E165"
+                style={{ marginTop: 12 }}
+              />
+            </View>
           </View>
         ) : error && catalog.length === 0 ? (
           <View style={styles.centerBox}>
-            <CompanionReaction
-              mood="sad"
-              size={125}
-              title="Oops! Couldn't reach the kitchen"
-              subtitle={error}
-            />
-            <Pressable
-              style={[styles.retryButton, { marginTop: 14 }]}
-              onPress={() => loadCatalog(true)}
-            >
-              <Text style={styles.retryButtonText}>Retry</Text>
-            </Pressable>
+            <View style={styles.stateCard}>
+              <CompanionReaction
+                mood="sad"
+                size={125}
+                title="Oops! Couldn't reach the kitchen"
+                subtitle={error}
+              />
+              <Pressable
+                style={[styles.retryButton, { marginTop: 14 }]}
+                onPress={() => loadCatalog(true)}
+              >
+                <Text style={styles.retryButtonText}>Retry</Text>
+              </Pressable>
+            </View>
           </View>
         ) : (
           <FlatList
@@ -256,6 +279,7 @@ export default function DiscoverScreen() {
               <RefreshControl
                 refreshing={refreshing}
                 tintColor="#57E165"
+                colors={["#57E165"]}
                 onRefresh={handleRefresh}
               />
             }
@@ -329,14 +353,27 @@ export default function DiscoverScreen() {
                                 </Text>
                               </View>
                               <Pressable
-                                onPress={() => handleToggleSave(item)}
+                                onPress={(e) => {
+                                  e.stopPropagation?.();
+                                  handleToggleSave(item);
+                                }}
                                 style={styles.featuredSaveCircle}
                                 hitSlop={8}
+                                accessibilityRole="button"
+                                accessibilityLabel={
+                                  saved
+                                    ? `Remove ${item.title} from Cookbook`
+                                    : `Save ${item.title} to Cookbook`
+                                }
                               >
                                 <Ionicons
                                   name={saved ? "bookmark" : "bookmark-outline"}
                                   size={15}
-                                  color={saved ? "#57E165" : "#504B3A"}
+                                  color={
+                                    saved
+                                      ? THEME.colors.brandDark
+                                      : THEME.colors.textPrimary
+                                  }
                                 />
                               </Pressable>
                             </View>
@@ -396,8 +433,9 @@ export default function DiscoverScreen() {
                         <Pressable
                           key={cat}
                           onPress={() => {
-                            if (query.trim()) {
+                            if (query.trim() || submittedQuery) {
                               setQuery("");
+                              setSubmittedQuery("");
                               clearResults();
                             }
                             selectCategory(cat);
@@ -424,13 +462,13 @@ export default function DiscoverScreen() {
                 {/* Feed Heading */}
                 <View style={styles.feedHeadingRow}>
                   <Text style={styles.sectionTitle}>
-                    {query.trim().length > 0
+                    {isSearching
                       ? `Search Results (${displayedRecipes.length})`
                       : selectedCategory === "All"
                         ? `Explore All Dishes (${displayedRecipes.length})`
                         : `${selectedCategory} Dishes (${displayedRecipes.length})`}
                   </Text>
-                  {query.trim().length > 0 && (
+                  {isSearching && (
                     <Pressable onPress={handleClear}>
                       <Text style={styles.clearFilterText}>Clear Search</Text>
                     </Pressable>
@@ -742,16 +780,14 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     paddingHorizontal: 28,
   },
-  loadingText: {
-    marginTop: 12,
-    fontSize: 13.5,
-    color: "#504B3A",
-    fontWeight: "600",
-  },
-  errorText: {
-    color: "#B91C1C",
-    textAlign: "center",
-    marginBottom: 12,
+  stateCard: {
+    backgroundColor: "rgba(255, 255, 255, 0.95)",
+    borderRadius: 24,
+    padding: 24,
+    alignItems: "center",
+    width: "100%",
+    borderWidth: 1,
+    borderColor: THEME.colors.border,
   },
   retryButton: {
     backgroundColor: "#57E165",
@@ -764,22 +800,12 @@ const styles = StyleSheet.create({
     fontWeight: "800",
   },
   emptyBox: {
-    backgroundColor: "rgba(255, 255, 255, 0.9)",
+    backgroundColor: "rgba(255, 255, 255, 0.95)",
     borderRadius: 22,
     padding: 28,
     alignItems: "center",
     marginTop: 12,
-  },
-  emptyTitle: {
-    fontSize: 16,
-    fontWeight: "800",
-    color: "#504B3A",
-    marginTop: 8,
-  },
-  emptySubtitle: {
-    fontSize: 13,
-    color: "#7D8570",
-    textAlign: "center",
-    marginTop: 4,
+    borderWidth: 1,
+    borderColor: THEME.colors.border,
   },
 });

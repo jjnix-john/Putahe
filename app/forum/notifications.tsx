@@ -23,6 +23,8 @@ import {
   markNotificationRead,
 } from "@/lib/forum";
 import { getCompanionOption } from "@/lib/companions";
+import { formatRelativeTime, getFallbackAvatarId } from "@/lib/format";
+import { toSafeErrorMessage } from "@/lib/security";
 import { supabase } from "@/lib/supabase";
 import { CompanionReaction } from "@/components/CompanionReaction";
 import { SystemBackground } from "@/components/SystemBackground";
@@ -39,25 +41,6 @@ const FILTER_OPTIONS: { key: NotifFilter; label: string }[] = [
   { key: "share", label: "Shares" },
 ];
 
-function formatRelativeTime(isoString: string): string {
-  const diff = Date.now() - new Date(isoString).getTime();
-  const mins = Math.floor(diff / 60_000);
-  if (mins < 1) return "Just now";
-  if (mins < 60) return `${mins}m`;
-  const hours = Math.floor(mins / 60);
-  if (hours < 24) return `${hours}h`;
-  const days = Math.floor(hours / 24);
-  return `${days}d`;
-}
-
-function getActorAvatarIndex(actorId: string): string {
-  let hash = 0;
-  for (let i = 0; i < actorId.length; i++) {
-    hash = (hash * 31 + actorId.charCodeAt(i)) % 5;
-  }
-  return `companion-${(Math.abs(hash) % 5) + 1}`;
-}
-
 export default function ForumNotificationsScreen() {
   const { session, companion } = useAuth();
   const userId = session?.user.id;
@@ -66,7 +49,9 @@ export default function ForumNotificationsScreen() {
   const [filter, setFilter] = useState<NotifFilter>("all");
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
+  const [error, setError] = useState<string | null>(null);
   const channelRef = useRef<RealtimeChannel | null>(null);
+  const openingRef = useRef(false);
 
   const loadNotifications = useCallback(
     async (silent = false) => {
@@ -75,13 +60,14 @@ export default function ForumNotificationsScreen() {
         return;
       }
       if (!silent) setLoading(true);
+      setError(null);
       try {
         const allThreads = await getThreads(userId);
         const ownPosts = allThreads.filter((p) => p.author_id === userId);
         const fetched = await getNotifications(userId, ownPosts);
         setNotifications(fetched);
-      } catch {
-        // fallback gracefully
+      } catch (e: unknown) {
+        setError(toSafeErrorMessage(e, "Failed to load notifications."));
       } finally {
         setLoading(false);
         setRefreshing(false);
@@ -104,9 +90,12 @@ export default function ForumNotificationsScreen() {
         const fetched = await getNotifications(userId, ownPosts);
         if (!cancelled) {
           setNotifications(fetched);
+          setError(null);
         }
-      } catch {
-        // fallback gracefully
+      } catch (e: unknown) {
+        if (!cancelled) {
+          setError(toSafeErrorMessage(e, "Failed to load notifications."));
+        }
       } finally {
         if (!cancelled) {
           setLoading(false);
@@ -185,26 +174,43 @@ export default function ForumNotificationsScreen() {
   }, [filteredNotifications]);
 
   async function handleOpenNotification(item: ForumNotification) {
-    if (userId && !item.is_read) {
-      await markNotificationRead(item, userId);
-      setNotifications((prev) => {
-        const next = prev.map((n) =>
-          n.id === item.id ? { ...n, is_read: true } : n
-        );
-        emitForumUnreadCount(next.filter((n) => !n.is_read).length);
-        return next;
+    if (openingRef.current) return;
+    openingRef.current = true;
+    try {
+      if (userId && !item.is_read) {
+        await markNotificationRead(item, userId);
+        setNotifications((prev) => {
+          const next = prev.map((n) =>
+            n.id === item.id ? { ...n, is_read: true } : n
+          );
+          emitForumUnreadCount(next.filter((n) => !n.is_read).length);
+          return next;
+        });
+      }
+      router.push({
+        pathname: "/forum/[id]",
+        params: { id: item.post_id },
       });
+    } catch {
+      // ignore navigation/read errors
+    } finally {
+      setTimeout(() => {
+        openingRef.current = false;
+      }, 400);
     }
-    router.push({
-      pathname: "/forum/[id]",
-      params: { id: item.post_id },
-    });
   }
 
   async function handleMarkAllRead() {
     if (!userId || unreadCount === 0) return;
-    await markAllNotificationsRead(userId, notifications);
-    setNotifications((prev) => prev.map((n) => ({ ...n, is_read: true })));
+    try {
+      await markAllNotificationsRead(userId, notifications);
+      setNotifications((prev) => prev.map((n) => ({ ...n, is_read: true })));
+    } catch (e: unknown) {
+      Alert.alert(
+        "Notice",
+        toSafeErrorMessage(e, "Could not mark notifications as read.")
+      );
+    }
   }
 
   function handleClearAll() {
@@ -218,8 +224,15 @@ export default function ForumNotificationsScreen() {
           text: "Clear All",
           style: "destructive",
           onPress: async () => {
-            await clearAllNotifications(userId);
-            setNotifications([]);
+            try {
+              await clearAllNotifications(userId);
+              setNotifications([]);
+            } catch (e: unknown) {
+              Alert.alert(
+                "Error",
+                toSafeErrorMessage(e, "Could not clear notifications right now.")
+              );
+            }
           },
         },
       ]
@@ -258,6 +271,8 @@ export default function ForumNotificationsScreen() {
                   onPress={handleClearAll}
                   style={styles.headerClearBtn}
                   hitSlop={6}
+                  accessibilityRole="button"
+                  accessibilityLabel="Clear all notifications"
                 >
                   <Ionicons name="trash-outline" size={16} color="#646F58" />
                 </Pressable>
@@ -307,6 +322,23 @@ export default function ForumNotificationsScreen() {
             <View style={styles.centerBox}>
               <ActivityIndicator size="large" color="#57E165" />
             </View>
+          ) : error ? (
+            <View style={styles.centerBox}>
+              <View style={styles.emptyCard}>
+                <CompanionReaction
+                  mood="sad"
+                  size={115}
+                  title="Couldn't load notifications"
+                  subtitle={error}
+                />
+                <Pressable
+                  style={styles.retryBtn}
+                  onPress={() => loadNotifications()}
+                >
+                  <Text style={styles.retryBtnText}>Retry</Text>
+                </Pressable>
+              </View>
+            </View>
           ) : listData.length === 0 ? (
             <View style={styles.centerBox}>
               <View style={styles.emptyCard}>
@@ -332,6 +364,7 @@ export default function ForumNotificationsScreen() {
                 <RefreshControl
                   refreshing={refreshing}
                   tintColor="#57E165"
+                  colors={["#57E165"]}
                   onRefresh={() => {
                     setRefreshing(true);
                     loadNotifications(true);
@@ -350,7 +383,7 @@ export default function ForumNotificationsScreen() {
                 const avatarOpt = getCompanionOption(
                   isSelf
                     ? companion?.iconId
-                    : getActorAvatarIndex(notif.actor_id)
+                    : getFallbackAvatarId(notif.actor_id)
                 );
 
                 const badgeConfig =
@@ -539,6 +572,18 @@ const styles = StyleSheet.create({
     width: "100%",
     borderWidth: 1,
     borderColor: "#E2EAE0",
+  },
+  retryBtn: {
+    marginTop: 14,
+    backgroundColor: "#57E165",
+    paddingHorizontal: 24,
+    paddingVertical: 10,
+    borderRadius: 999,
+  },
+  retryBtnText: {
+    color: "#504B3A",
+    fontWeight: "800",
+    fontSize: 13.5,
   },
   listContent: {
     paddingBottom: 32,

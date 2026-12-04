@@ -39,33 +39,71 @@ const PANTRY_STAPLES = new Set([
 
 // ─── Normalization ────────────────────────────────────────────────────────────
 
+// Singular nouns naturally ending in "s" that must NOT be stripped
+const NON_PLURAL_S_WORDS = new Set([
+  "asparagus",
+  "bass",
+  "citrus",
+  "couscous",
+  "cress",
+  "hibiscus",
+  "hummus",
+  "lemongrass",
+  "molasses",
+  "octopus",
+  "swiss",
+  "watercress",
+]);
+
+function singularizeWord(word: string): string {
+  if (word.length <= 3 || NON_PLURAL_S_WORDS.has(word)) return word;
+  if (word.endsWith("ies") && word.length > 4) {
+    return `${word.slice(0, -3)}y`;
+  }
+  if (word.endsWith("oes") && word.length > 4) {
+    return word.slice(0, -2);
+  }
+  if (word.endsWith("s") && !word.endsWith("ss") && !word.endsWith("us")) {
+    return word.slice(0, -1);
+  }
+  return word;
+}
+
 /**
  * Normalize an ingredient name for fuzzy comparison:
- * lowercase, strip quantities/units/parentheticals, strip descriptors, singularize.
+ * lowercase, strip quantities/units/parentheticals, strip descriptors, singularize tokens safely.
  */
 export function normalizeIngredientName(name: string): string {
-  return (
-    name
-      .toLowerCase()
-      // Remove parenthetical notes like "(optional)" or "(diced)"
-      .replace(/\([^)]*\)/g, " ")
-      // Remove leading numbers, fractions, and common units
-      .replace(
-        /^[\d./\s-]+(cup|cups|tbsp|tablespoon|tablespoons|tsp|teaspoon|teaspoons|g|kg|oz|lb|pound|pounds|ml|l|clove|cloves|slice|slices|can|cans|pack|pinch|bunch|head|piece|pieces)s?\b\s*(of\s+)?/i,
-        " "
-      )
-      // Remove common preparation descriptors
-      .replace(
-        /\b(fresh|freshly|dried|ground|sliced|chopped|minced|diced|crushed|grated|shredded|peeled|boneless|skinless|whole|large|small|medium|organic|raw|cooked|toasted|melted|softened|optional|to taste|for garnish|for serving|finely|thinly|roughly)\b/g,
-        " "
-      )
-      .replace(/[^a-z\s]/g, " ")
-      .replace(/\s+/g, " ")
-      .trim()
-      .replace(/ies$/, "y")
-      .replace(/oes$/, "o")
-      .replace(/s$/, "")
-  );
+  const cleaned = name
+    .toLowerCase()
+    // Remove parenthetical notes like "(optional)" or "(diced)"
+    .replace(/\([^)]*\)/g, " ")
+    // Remove leading numbers, fractions, and common units
+    .replace(
+      /^[\d./\s-]+(cup|cups|tbsp|tablespoon|tablespoons|tsp|teaspoon|teaspoons|g|kg|oz|lb|pound|pounds|ml|l|clove|cloves|slice|slices|can|cans|pack|pinch|bunch|head|piece|pieces)s?\b\s*(of\s+)?/i,
+      " "
+    )
+    // Remove common preparation descriptors
+    .replace(
+      /\b(fresh|freshly|dried|ground|sliced|chopped|minced|diced|crushed|grated|shredded|peeled|boneless|skinless|whole|large|small|medium|organic|raw|cooked|toasted|melted|softened|optional|to taste|for garnish|for serving|finely|thinly|roughly)\b/g,
+      " "
+    )
+    .replace(/[^a-z\s]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+
+  if (!cleaned) return "";
+  return cleaned.split(" ").map(singularizeWord).join(" ");
+}
+
+/**
+ * Check if `needle` appears as a whole word/phrase inside `haystack`
+ * (prevents false positives like "egg" matching "eggplant" or "ice" matching "rice").
+ */
+function containsWholePhrase(haystack: string, needle: string): boolean {
+  if (!haystack || !needle) return false;
+  if (haystack === needle) return true;
+  return ` ${haystack} `.includes(` ${needle} `);
 }
 
 /**
@@ -99,7 +137,10 @@ function doesPantryMatchIngredient(
 
   for (const pKey of pantryKeys) {
     if (!pKey) continue;
-    if (norm === pKey || norm.includes(pKey) || pKey.includes(norm)) {
+    if (
+      containsWholePhrase(norm, pKey) ||
+      containsWholePhrase(pKey, norm)
+    ) {
       return true;
     }
   }
@@ -135,9 +176,17 @@ export function matchRecipes(
     return { ready: [], almost: [] };
   }
 
-  const pantryKeys = activePantry
+  const allPantryKeys = activePantry
     .map((i) => normalizeIngredientName(i.name || i.normalizedKey))
     .filter(Boolean);
+
+  // Exclude assumed kitchen staples (salt, water, oil, etc.) from inflating matches
+  // unless the user only entered staples.
+  const nonStaplePantryKeys = allPantryKeys.filter(
+    (key) => !isStapleIngredient(key)
+  );
+  const pantryKeys =
+    nonStaplePantryKeys.length > 0 ? nonStaplePantryKeys : allPantryKeys;
 
   const pantryTokens = new Set<string>();
   for (const key of pantryKeys) {
@@ -158,16 +207,14 @@ export function matchRecipes(
 
     for (const ing of recipe.ingredients) {
       const norm = normalizeIngredientName(ing.name);
-      const matched = doesPantryMatchIngredient(
-        ing.name,
-        pantryKeys,
-        pantryTokens
-      );
+      const staple = isStapleIngredient(norm);
+      const matched =
+        !staple && doesPantryMatchIngredient(ing.name, pantryKeys, pantryTokens);
 
       if (matched) {
         matchedCount++;
         nonStapleTotal++;
-      } else if (!isStapleIngredient(norm)) {
+      } else if (!staple) {
         nonStapleTotal++;
         missing.push(ing.name);
       }

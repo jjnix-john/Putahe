@@ -8,9 +8,11 @@ import {
   View,
 } from "react-native";
 import * as ImagePicker from "expo-image-picker";
+import { router } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
 import { compressImage, identifyDish } from "@/lib/snap";
 import { toSafeErrorMessage } from "@/lib/security";
+import { useAuth } from "@/stores/AuthContext";
 import { useRecipes } from "@/stores/RecipeContext";
 import { CompanionReaction } from "@/components/CompanionReaction";
 import { SystemBackground } from "@/components/SystemBackground";
@@ -19,55 +21,89 @@ import type { SnapResult } from "@/types/index";
 type SnapState =
   | { status: "idle" }
   | { status: "loading" }
+  | { status: "auth_required" }
   | { status: "not_configured" }
   | { status: "not_food" }
   | { status: "error"; message: string }
-  | { status: "result"; imageUri: string; result: SnapResult };
+  | {
+      status: "result";
+      imageUri: string;
+      imageDataUri: string;
+      result: SnapResult;
+    };
 
 export default function SnapScreen() {
   const [state, setState] = useState<SnapState>({ status: "idle" });
   const [savedSnap, setSavedSnap] = useState(false);
+  const [savingSnap, setSavingSnap] = useState(false);
+  const { user } = useAuth();
   const { saveRecipe } = useRecipes();
 
   async function handlePickImage() {
-    const { status } = await ImagePicker.requestMediaLibraryPermissionsAsync();
-    if (status !== "granted") {
-      setState({
-        status: "error",
-        message: "Photo library permission is required to pick an image.",
-      });
+    if (!user) {
+      setState({ status: "auth_required" });
       return;
     }
+    try {
+      const { status } = await ImagePicker.requestMediaLibraryPermissionsAsync();
+      if (status !== "granted") {
+        setState({
+          status: "error",
+          message: "Photo library permission is required to pick an image.",
+        });
+        return;
+      }
 
-    const pickerResult = await ImagePicker.launchImageLibraryAsync({
-      mediaTypes: ImagePicker.MediaTypeOptions.Images,
-      allowsEditing: true,
-      quality: 1,
-      base64: true,
-    });
+      const pickerResult = await ImagePicker.launchImageLibraryAsync({
+        mediaTypes: ["images"],
+        allowsEditing: true,
+        quality: 1,
+      });
 
-    if (pickerResult.canceled) return;
-    await processAsset(pickerResult.assets[0]);
+      if (pickerResult.canceled) return;
+      await processAsset(pickerResult.assets[0]);
+    } catch (e: unknown) {
+      setState({
+        status: "error",
+        message: toSafeErrorMessage(
+          e,
+          "Could not open your photo library. Please try again."
+        ),
+      });
+    }
   }
 
   async function handleTakePhoto() {
-    const { status } = await ImagePicker.requestCameraPermissionsAsync();
-    if (status !== "granted") {
-      setState({
-        status: "error",
-        message: "Camera permission is required to take a photo.",
-      });
+    if (!user) {
+      setState({ status: "auth_required" });
       return;
     }
+    try {
+      const { status } = await ImagePicker.requestCameraPermissionsAsync();
+      if (status !== "granted") {
+        setState({
+          status: "error",
+          message: "Camera permission is required to take a photo.",
+        });
+        return;
+      }
 
-    const cameraResult = await ImagePicker.launchCameraAsync({
-      allowsEditing: true,
-      quality: 1,
-      base64: true,
-    });
+      const cameraResult = await ImagePicker.launchCameraAsync({
+        allowsEditing: true,
+        quality: 1,
+      });
 
-    if (cameraResult.canceled) return;
-    await processAsset(cameraResult.assets[0]);
+      if (cameraResult.canceled) return;
+      await processAsset(cameraResult.assets[0]);
+    } catch (e: unknown) {
+      setState({
+        status: "error",
+        message: toSafeErrorMessage(
+          e,
+          "Camera is unavailable on this device. Try choosing from your gallery instead."
+        ),
+      });
+    }
   }
 
   async function processAsset(asset: ImagePicker.ImagePickerAsset) {
@@ -85,11 +121,14 @@ export default function SnapScreen() {
       setState({
         status: "result",
         imageUri: compressed.uri,
+        imageDataUri: `data:image/jpeg;base64,${compressed.base64}`,
         result: snapResult,
       });
     } catch (e: unknown) {
       const rawMsg = e instanceof Error ? e.message : "Unknown error";
-      if (
+      if (rawMsg === "AUTH_REQUIRED") {
+        setState({ status: "auth_required" });
+      } else if (
         rawMsg === "SUPABASE_NOT_CONFIGURED" ||
         rawMsg === "SNAP_SERVICE_UNAVAILABLE"
       ) {
@@ -112,22 +151,35 @@ export default function SnapScreen() {
   }
 
   async function handleSaveSnap() {
-    if (state.status !== "result") return;
-    const { imageUri, result } = state;
-    await saveRecipe({
-      id: `snap-${Date.now()}`,
-      title: result.dish_name,
-      category: "Snapped Dish",
-      area: "AI Kitchen",
-      instructions: result.steps.join("\n"),
-      thumbnail: imageUri,
-      ingredients: result.ingredients.map((i) => ({
-        name: i.name,
-        measure: i.quantity,
-      })),
-      source: "Putahe Snap",
-    });
-    setSavedSnap(true);
+    if (state.status !== "result" || savedSnap || savingSnap) return;
+    setSavingSnap(true);
+    try {
+      const { imageDataUri, result } = state;
+      await saveRecipe({
+        id: `snap-${Date.now()}`,
+        title: result.dish_name,
+        category: "Snapped Dish",
+        area: "AI Kitchen",
+        instructions: result.steps.join("\n"),
+        thumbnail: imageDataUri,
+        ingredients: result.ingredients.map((i) => ({
+          name: i.name,
+          measure: i.quantity,
+        })),
+        source: "Putahe Snap",
+      });
+      setSavedSnap(true);
+    } catch (e: unknown) {
+      setState({
+        status: "error",
+        message: toSafeErrorMessage(
+          e,
+          "Could not save recipe to your Cookbook. Please try again."
+        ),
+      });
+    } finally {
+      setSavingSnap(false);
+    }
   }
 
   // ─── Idle / action buttons ─────────────────────────────────────────────────
@@ -204,6 +256,42 @@ export default function SnapScreen() {
               color="#57E165"
               style={{ marginTop: 14 }}
             />
+          </View>
+        </View>
+      </SystemBackground>
+    );
+  }
+
+  // ─── Auth required ─────────────────────────────────────────────────────────
+
+  if (state.status === "auth_required") {
+    return (
+      <SystemBackground>
+        <View className="flex-1 items-center justify-center px-8">
+          <View className="w-full bg-white/95 border border-[#E2EAE0] rounded-3xl p-6 items-center">
+            <CompanionReaction
+              mood="curious"
+              size={120}
+              title="Sign in to Snap a Dish"
+              subtitle="Create a free Putahe account or sign in to scan dishes with AI and save recipes to your cookbook."
+            />
+            <View className="w-full gap-y-2.5 mt-5">
+              <Pressable
+                className="bg-malachite rounded-xl py-3.5 items-center active:opacity-80"
+                onPress={() => {
+                  setState({ status: "idle" });
+                  router.push("/(auth)/sign-in");
+                }}
+              >
+                <Text className="text-khaki font-bold">Sign In</Text>
+              </Pressable>
+              <Pressable
+                className="bg-[#F3F5F0] rounded-xl py-3 items-center active:opacity-70"
+                onPress={handleReset}
+              >
+                <Text className="text-olive font-semibold">Go Back</Text>
+              </Pressable>
+            </View>
           </View>
         </View>
       </SystemBackground>
@@ -290,18 +378,19 @@ export default function SnapScreen() {
   const { imageUri, result } = state;
 
   return (
-    <ScrollView
-      className="flex-1 bg-white"
-      showsVerticalScrollIndicator={false}
-    >
-      {/* Image preview */}
-      <Image
-        source={{ uri: imageUri }}
-        className="w-full h-56"
-        resizeMode="cover"
-      />
+    <SystemBackground>
+      <ScrollView
+        className="flex-1"
+        showsVerticalScrollIndicator={false}
+      >
+        {/* Image preview */}
+        <Image
+          source={{ uri: imageUri }}
+          className="w-full h-56"
+          resizeMode="cover"
+        />
 
-      <View className="px-4 pt-4 pb-10">
+        <View className="mx-3 -mt-4 mb-8 bg-white/95 border border-[#DCE4D8] rounded-3xl px-4 pt-4 pb-6">
         {/* Companion Amazed / Jumping Reaction Banner */}
         <CompanionReaction
           mood={savedSnap ? "jumping" : "amazed"}
@@ -374,7 +463,7 @@ export default function SnapScreen() {
         <View className="gap-y-3 mt-4">
           <Pressable
             onPress={handleSaveSnap}
-            disabled={savedSnap}
+            disabled={savedSnap || savingSnap}
             className={`rounded-xl py-3.5 items-center ${
               savedSnap
                 ? "bg-[#EDF5EC] border border-[#D4E3D1]"
@@ -382,7 +471,11 @@ export default function SnapScreen() {
             }`}
           >
             <Text className="text-khaki font-bold">
-              {savedSnap ? "✓ Saved to Cookbook" : "Save to Cookbook"}
+              {savedSnap
+                ? "✓ Saved to Cookbook"
+                : savingSnap
+                  ? "Saving…"
+                  : "Save to Cookbook"}
             </Text>
           </Pressable>
           <Pressable
@@ -392,7 +485,8 @@ export default function SnapScreen() {
             <Text className="text-olive font-semibold">Snap Another</Text>
           </Pressable>
         </View>
-      </View>
-    </ScrollView>
+        </View>
+      </ScrollView>
+    </SystemBackground>
   );
 }

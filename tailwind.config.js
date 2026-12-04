@@ -6,8 +6,9 @@ module.exports = {
     extend: {
       colors: {
         malachite: "#57E165",
+        "brand-dark": "#248232",
         olive: {
-          light: "#7D8570",
+          light: "#5A6450",
           DEFAULT: "#646F58",
           dark: "#504B3A",
         },

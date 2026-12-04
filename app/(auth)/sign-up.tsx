@@ -13,12 +13,14 @@ import {
 } from "react-native";
 import { router } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useAuth } from "@/stores/AuthContext";
 import { toSafeErrorMessage } from "@/lib/security";
 import { SystemBackground } from "@/components/SystemBackground";
 
 export default function SignUpScreen() {
   const { signUp } = useAuth();
+  const insets = useSafeAreaInsets();
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -38,6 +40,7 @@ export default function SignUpScreen() {
   }
 
   async function handleSignUp() {
+    if (loading) return;
     if (!name.trim() || !email.trim() || !password || !confirmPassword) {
       setError("Please fill in all fields.");
       return;
@@ -113,11 +116,17 @@ export default function SignUpScreen() {
     <SystemBackground>
       <KeyboardAvoidingView
         style={styles.root}
-        behavior={Platform.OS === "ios" ? "padding" : undefined}
+        behavior={Platform.OS === "ios" ? "padding" : "height"}
       >
         <ScrollView
         style={styles.scrollView}
-        contentContainerStyle={styles.scrollContent}
+        contentContainerStyle={[
+          styles.scrollContent,
+          {
+            paddingTop: Math.max(24, insets.top + 12),
+            paddingBottom: Math.max(32, insets.bottom + 16),
+          },
+        ]}
         keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}
       >
@@ -126,6 +135,8 @@ export default function SignUpScreen() {
           <Pressable
             style={styles.backButton}
             onPress={() => router.replace("/(auth)/sign-in")}
+            accessibilityRole="button"
+            accessibilityLabel="Back to Sign In"
           >
             <Ionicons name="chevron-back" size={20} color="#504B3A" />
           </Pressable>
@@ -326,50 +337,6 @@ const styles = StyleSheet.create({
   root: {
     flex: 1,
   },
-  backgroundLayer: {
-    position: "absolute",
-    top: 0,
-    left: 0,
-    right: 0,
-    bottom: 0,
-    overflow: "hidden",
-  },
-  topWaveLarge: {
-    position: "absolute",
-    top: -135,
-    left: -80,
-    width: 260,
-    height: 240,
-    borderRadius: 130,
-    backgroundColor: "#7D8570",
-  },
-  topWaveSmall: {
-    position: "absolute",
-    top: -140,
-    left: 105,
-    width: 195,
-    height: 185,
-    borderRadius: 95,
-    backgroundColor: "#646F58",
-  },
-  bottomWaveLarge: {
-    position: "absolute",
-    bottom: -140,
-    right: -70,
-    width: 250,
-    height: 230,
-    borderRadius: 125,
-    backgroundColor: "#646F58",
-  },
-  bottomWaveSmall: {
-    position: "absolute",
-    bottom: -140,
-    right: 95,
-    width: 180,
-    height: 170,
-    borderRadius: 90,
-    backgroundColor: "#504B3A",
-  },
   scrollView: {
     flex: 1,
   },
@@ -452,7 +419,7 @@ const styles = StyleSheet.create({
     alignItems: "center",
     backgroundColor: "#FFFFFF",
     borderRadius: 999,
-    height: 50,
+    height: 52,
     paddingHorizontal: 16,
     marginBottom: 12,
     borderWidth: 1,

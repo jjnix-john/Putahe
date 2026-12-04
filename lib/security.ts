@@ -33,7 +33,7 @@ export function enforceRateLimit(
 export function sanitizeUserText(input: string, maxLength = 2000): string {
   if (typeof input !== "string") return "";
   return input
-    .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, "")
+    .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F\u200B-\u200F\u202A-\u202E\uFEFF]/g, "")
     .replace(/<\s*\/?\s*(script|iframe|object|embed|style|link|meta)[^>]*>/gi, "")
     .replace(/[<>]/g, "")
     .trim()
@@ -115,8 +115,16 @@ export function toSafeErrorMessage(
   err: unknown,
   fallback = "Something went wrong. Please try again later."
 ): string {
-  if (!(err instanceof Error)) return fallback;
-  const raw = err.message || "";
+  const raw =
+    err instanceof Error
+      ? err.message || ""
+      : typeof err === "object" &&
+          err !== null &&
+          "message" in err &&
+          typeof (err as { message?: unknown }).message === "string"
+        ? ((err as { message: string }).message || "")
+        : "";
+  if (!raw) return fallback;
 
   // Preserve explicit user-facing validation or rate-limit messages
   if (
@@ -126,9 +134,11 @@ export function toSafeErrorMessage(
     raw.startsWith("Password ") ||
     raw.startsWith("Unsupported file") ||
     raw.startsWith("Image file is too large") ||
+    raw.startsWith("Account deletion") ||
     raw.includes("contains restricted or unsafe content") ||
     raw.includes("must be at least") ||
-    raw === "SUPABASE_NOT_CONFIGURED"
+    raw === "SUPABASE_NOT_CONFIGURED" ||
+    raw === "AUTH_REQUIRED"
   ) {
     return raw;
   }

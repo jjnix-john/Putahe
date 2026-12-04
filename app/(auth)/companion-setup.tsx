@@ -13,6 +13,8 @@ import {
 } from "react-native";
 import { router } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { THEME } from "@/constants/theme";
 import { useAuth } from "@/stores/AuthContext";
 import { COMPANION_OPTIONS, type CompanionMood } from "@/lib/companions";
 import { sanitizeUserText, toSafeErrorMessage } from "@/lib/security";
@@ -29,6 +31,7 @@ const PREVIEW_MOODS: { key: CompanionMood; label: string }[] = [
 
 export default function CompanionSetupScreen() {
   const { companion, saveCompanion } = useAuth();
+  const insets = useSafeAreaInsets();
   const [name, setName] = useState(companion?.name ?? "");
   const [selectedIconId, setSelectedIconId] = useState(
     companion?.iconId ?? COMPANION_OPTIONS[0].id
@@ -42,6 +45,7 @@ export default function CompanionSetupScreen() {
     COMPANION_OPTIONS[0];
 
   async function handleComplete() {
+    if (saving) return;
     const cleanName = sanitizeUserText(name, 28);
     if (!cleanName) {
       setError("Please give your cooking companion a valid name!");
@@ -66,10 +70,16 @@ export default function CompanionSetupScreen() {
     <SystemBackground>
       <KeyboardAvoidingView
         style={styles.root}
-        behavior={Platform.OS === "ios" ? "padding" : undefined}
+        behavior={Platform.OS === "ios" ? "padding" : "height"}
       >
         <ScrollView
-          contentContainerStyle={styles.scrollContent}
+          contentContainerStyle={[
+            styles.scrollContent,
+            {
+              paddingTop: Math.max(24, insets.top + 12),
+              paddingBottom: Math.max(32, insets.bottom + 16),
+            },
+          ]}
           keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator={false}
         >
@@ -78,6 +88,8 @@ export default function CompanionSetupScreen() {
             <Pressable
               style={styles.backButton}
               onPress={() => router.replace("/(tabs)")}
+              accessibilityRole="button"
+              accessibilityLabel="Back to Discover"
             >
               <Ionicons name="chevron-back" size={20} color="#504B3A" />
             </Pressable>
@@ -174,12 +186,15 @@ export default function CompanionSetupScreen() {
                   <Pressable
                     key={item.id}
                     onPress={() => setSelectedIconId(item.id)}
+                    accessibilityRole="button"
+                    accessibilityLabel={`Select ${item.defaultTitle}`}
+                    accessibilityState={{ selected: isSelected }}
                     style={[
                       styles.avatarChoice,
                       isSelected && {
                         borderColor: "#57E165",
                         backgroundColor: "#EDF9EE",
-                        transform: [{ scale: 1.06 }],
+                        transform: [{ scale: 1.04 }],
                       },
                     ]}
                   >
@@ -285,8 +300,8 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
     borderWidth: 1,
-    borderColor: "#E4E8DF",
-    elevation: 3,
+    borderColor: THEME.colors.border,
+    ...THEME.shadow.subtle,
   },
   stepPill: {
     flexDirection: "row",
@@ -404,8 +419,9 @@ const styles = StyleSheet.create({
     gap: 6,
   },
   avatarChoice: {
-    width: 58,
-    height: 58,
+    flex: 1,
+    aspectRatio: 1,
+    maxWidth: 58,
     borderRadius: 16,
     padding: 3,
     borderWidth: 2.5,
@@ -441,9 +457,9 @@ const styles = StyleSheet.create({
     height: 52,
     paddingHorizontal: 16,
     marginBottom: 18,
-    borderWidth: 1.5,
-    borderColor: "#DCE2D5",
-    elevation: 2,
+    borderWidth: 1,
+    borderColor: THEME.colors.border,
+    ...THEME.shadow.subtle,
   },
   iconBadge: {
     width: 28,
@@ -481,7 +497,7 @@ const styles = StyleSheet.create({
     width: "100%",
     borderRadius: 999,
     overflow: "hidden",
-    elevation: 4,
+    ...THEME.shadow.card,
   },
   primaryButton: {
     width: "100%",
