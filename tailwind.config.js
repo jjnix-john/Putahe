@@ -5,14 +5,19 @@ module.exports = {
   theme: {
     extend: {
       colors: {
-        malachite: "#57E165",
-        "brand-dark": "#248232",
+        forest: "#55903B",
+        garden: "#7EAF67",
+        sage: "#A5C695",
+        mist: "#C8DCBE",
+        mint: "#E4F4E1",
+        malachite: "#55903B",
+        "brand-dark": "#55903B",
         olive: {
-          light: "#5A6450",
-          DEFAULT: "#646F58",
-          dark: "#504B3A",
+          light: "#4F6347",
+          DEFAULT: "#5E7355",
+          dark: "#2D3B26",
         },
-        khaki: "#504B3A",
+        khaki: "#2D3B26",
       },
     },
   },

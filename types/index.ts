@@ -13,12 +13,14 @@ export interface AuthState {
   session: Session | null;
   user: User | null;
   companion: CookingCompanion | null;
+  isGuest: boolean;
   loading: boolean;
 }
 
 export type AuthAction =
   | { type: "SET_SESSION"; session: Session | null }
   | { type: "SET_COMPANION"; companion: CookingCompanion | null }
+  | { type: "SET_GUEST"; isGuest: boolean }
   | { type: "SET_LOADING"; loading: boolean };
 
 export interface AuthContextValue extends AuthState {
@@ -34,6 +36,7 @@ export interface AuthContextValue extends AuthState {
   signOut: () => Promise<void>;
   deleteAccount: () => Promise<void>;
   saveCompanion: (companion: CookingCompanion) => Promise<void>;
+  continueAsGuest: () => void;
 }
 
 // ─── Database ─────────────────────────────────────────────────────────────────

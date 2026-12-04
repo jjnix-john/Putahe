@@ -34,7 +34,7 @@ export default function CookbookScreen() {
   return (
     <SystemBackground>
       <View className="flex-1">
-        <View className="bg-white/90 px-4 py-3 border-b border-[#E8ECE4] flex-row items-center justify-between">
+        <View className="bg-white/95 px-4 py-3 border-b border-mist flex-row items-center justify-between">
           <View>
             <Text className="text-khaki font-bold text-base">
               Saved Recipes
@@ -45,14 +45,14 @@ export default function CookbookScreen() {
               cookbook
             </Text>
           </View>
-          <View className="w-9 h-9 rounded-full bg-[#EDF5EC] items-center justify-center">
-            <Ionicons name="book-outline" size={18} color="#646F58" />
+          <View className="w-9 h-9 rounded-full bg-mint items-center justify-center">
+            <Ionicons name="book-outline" size={18} color="#55903B" />
           </View>
         </View>
 
         {savedRecipes.length === 0 ? (
           <View className="flex-1 items-center justify-center px-8">
-            <View className="bg-white/95 border border-[#E2EAE0] rounded-3xl p-6 items-center w-full">
+            <View className="bg-white/95 border border-mist rounded-3xl p-6 items-center w-full">
               <CompanionReaction
                 mood="curious"
                 size={125}
@@ -63,7 +63,7 @@ export default function CookbookScreen() {
                 onPress={() => router.push("/(tabs)")}
                 className="mt-5 bg-malachite rounded-xl px-6 py-3 active:opacity-80"
               >
-                <Text className="text-khaki font-bold text-sm">
+                <Text className="text-white font-bold text-sm">
                   Discover Dishes
                 </Text>
               </Pressable>

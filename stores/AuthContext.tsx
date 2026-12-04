@@ -27,6 +27,7 @@ const initialState: AuthState = {
   session: null,
   user: null,
   companion: null,
+  isGuest: false,
   loading: true,
 };
 
@@ -37,12 +38,18 @@ function authReducer(state: AuthState, action: AuthAction): AuthState {
         ...state,
         session: action.session,
         user: action.session?.user ?? null,
+        isGuest: action.session ? false : state.isGuest,
         loading: false,
       };
     case "SET_COMPANION":
       return {
         ...state,
         companion: action.companion,
+      };
+    case "SET_GUEST":
+      return {
+        ...state,
+        isGuest: action.isGuest,
       };
     case "SET_LOADING":
       return { ...state, loading: action.loading };
@@ -219,6 +226,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         // best-effort local cleanup
       }
       emitForumUnreadCount(0);
+      dispatch({ type: "SET_GUEST", isGuest: false });
       dispatch({ type: "SET_COMPANION", companion: null });
       dispatch({ type: "SET_SESSION", session: null });
     } finally {
@@ -288,6 +296,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       emitForumUnreadCount(0);
 
       await supabase.auth.signOut().catch(() => {});
+      dispatch({ type: "SET_GUEST", isGuest: false });
       dispatch({ type: "SET_COMPANION", companion: null });
       dispatch({ type: "SET_SESSION", session: null });
     } catch (err) {
@@ -343,6 +352,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     dispatch({ type: "SET_COMPANION", companion: trimmed });
   }
 
+  function continueAsGuest(): void {
+    dispatch({ type: "SET_GUEST", isGuest: true });
+  }
+
   const value: AuthContextValue = {
     ...state,
     signIn,
@@ -350,6 +363,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     signOut,
     deleteAccount,
     saveCompanion,
+    continueAsGuest,
   };
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

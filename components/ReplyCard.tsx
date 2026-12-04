@@ -118,8 +118,8 @@ const styles = StyleSheet.create({
     maxWidth: "100%",
   },
   bubbleOwn: {
-    backgroundColor: "#EEFBF0",
-    borderColor: "#CDEFD2",
+    backgroundColor: THEME.colors.brandSoftBg,
+    borderColor: THEME.colors.border,
   },
   nameRow: {
     flexDirection: "row",
@@ -135,7 +135,7 @@ const styles = StyleSheet.create({
   authorTag: {
     fontSize: 10.5,
     fontWeight: "700",
-    color: "#2F9E44",
+    color: THEME.colors.brand,
   },
   youTag: {
     fontSize: 10.5,

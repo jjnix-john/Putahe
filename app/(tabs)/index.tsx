@@ -23,6 +23,8 @@ import { CompanionReaction } from "@/components/CompanionReaction";
 import { SystemBackground } from "@/components/SystemBackground";
 import type { Recipe } from "@/types/index";
 
+const GUEST_RECIPE_LIMIT = 20;
+
 const QUICK_TAGS = [
   "Chicken",
   "Filipino",
@@ -52,7 +54,8 @@ export default function DiscoverScreen() {
     isRecipeSaved,
   } = useRecipes();
 
-  const { companion } = useAuth();
+  const { session, companion } = useAuth();
+  const isGuestMode = !session;
   const companionOption = getCompanionOption(companion?.iconId);
 
   const [query, setQuery] = useState("");
@@ -98,23 +101,33 @@ export default function DiscoverScreen() {
     [isRecipeSaved, removeSavedRecipe, saveRecipe]
   );
 
+  const visibleCatalog = useMemo(
+    () => (isGuestMode ? catalog.slice(0, GUEST_RECIPE_LIMIT) : catalog),
+    [catalog, isGuestMode]
+  );
+
+  const visibleResults = useMemo(
+    () => (isGuestMode ? results.slice(0, GUEST_RECIPE_LIMIT) : results),
+    [results, isGuestMode]
+  );
+
   const filteredCatalog = useMemo(() => {
-    if (selectedCategory === "All") return catalog;
+    if (selectedCategory === "All") return visibleCatalog;
     const catLower = selectedCategory.toLowerCase();
-    return catalog.filter(
+    return visibleCatalog.filter(
       (r) =>
         r.category.toLowerCase() === catLower ||
         r.area.toLowerCase() === catLower ||
         (r.tags ?? []).some((t) => t.toLowerCase() === catLower)
     );
-  }, [catalog, selectedCategory]);
+  }, [visibleCatalog, selectedCategory]);
 
   const featuredRecipes = useMemo(() => {
-    return catalog.slice(0, 8);
-  }, [catalog]);
+    return visibleCatalog.slice(0, 8);
+  }, [visibleCatalog]);
 
   const isSearching = submittedQuery.length > 0;
-  const displayedRecipes = isSearching ? results : filteredCatalog;
+  const displayedRecipes = isSearching ? visibleResults : filteredCatalog;
 
   // Dynamic companion mood in the Discover header based on live app state
   const headerMood =
@@ -122,9 +135,9 @@ export default function DiscoverScreen() {
       ? "curious"
       : error
         ? "sad"
-        : isSearching && results.length === 0
+        : isSearching && visibleResults.length === 0
           ? "sad"
-          : isSearching && results.length > 0
+          : isSearching && visibleResults.length > 0
             ? "discovering"
             : selectedCategory !== "All"
               ? "amazed"
@@ -184,7 +197,7 @@ export default function DiscoverScreen() {
               accessibilityRole="button"
               accessibilityLabel="Snap a dish photo"
             >
-              <Ionicons name="camera" size={18} color="#504B3A" />
+              <Ionicons name="camera" size={18} color="#FFFFFF" />
             </Pressable>
           </View>
 
@@ -246,7 +259,7 @@ export default function DiscoverScreen() {
               />
               <ActivityIndicator
                 size="small"
-                color="#57E165"
+                color="#7EAF67"
                 style={{ marginTop: 12 }}
               />
             </View>
@@ -278,8 +291,8 @@ export default function DiscoverScreen() {
             refreshControl={
               <RefreshControl
                 refreshing={refreshing}
-                tintColor="#57E165"
-                colors={["#57E165"]}
+                tintColor="#55903B"
+                colors={["#55903B", "#7EAF67"]}
                 onRefresh={handleRefresh}
               />
             }
@@ -300,7 +313,7 @@ export default function DiscoverScreen() {
                         handleSearch(tag);
                       }}
                     >
-                      <Ionicons name="sparkles" size={11} color="#57E165" />
+                      <Ionicons name="sparkles" size={11} color="#55903B" />
                       <Text style={styles.quickTagText}>{tag}</Text>
                     </Pressable>
                   ))}
@@ -320,7 +333,9 @@ export default function DiscoverScreen() {
                       </View>
                       <View style={styles.countBadge}>
                         <Text style={styles.countBadgeText}>
-                          {catalog.length}+ recipes
+                          {isGuestMode
+                            ? `${visibleCatalog.length} / ${GUEST_RECIPE_LIMIT} guest`
+                            : `${catalog.length}+ recipes`}
                         </Text>
                       </View>
                     </View>
@@ -486,6 +501,37 @@ export default function DiscoverScreen() {
                 />
               </View>
             }
+            ListFooterComponent={
+              isGuestMode && displayedRecipes.length > 0 ? (
+                <View style={styles.guestUnlockCard}>
+                  <View style={styles.guestUnlockBadge}>
+                    <Ionicons
+                      name="lock-open-outline"
+                      size={14}
+                      color={THEME.colors.brandDark}
+                    />
+                    <Text style={styles.guestUnlockBadgeText}>
+                      GUEST PREVIEW · {GUEST_RECIPE_LIMIT} RECIPES MAX
+                    </Text>
+                  </View>
+                  <Text style={styles.guestUnlockTitle}>
+                    Want to unlock all {Math.max(catalog.length, 50)}+ recipes?
+                  </Text>
+                  <Text style={styles.guestUnlockSub}>
+                    Sign in or create a free Putahe account to browse the full
+                    catalog, scan dishes with Snap AI, and join the Community.
+                  </Text>
+                  <Pressable
+                    style={styles.guestUnlockBtn}
+                    onPress={() => router.push("/(auth)/sign-in")}
+                  >
+                    <Text style={styles.guestUnlockBtnText}>
+                      Sign In / Create Account
+                    </Text>
+                  </Pressable>
+                </View>
+              ) : undefined
+            }
             renderItem={({ item }) => (
               <RecipeCard
                 recipe={item}
@@ -506,12 +552,12 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   topHeader: {
-    backgroundColor: "rgba(255, 255, 255, 0.9)",
+    backgroundColor: "rgba(255, 255, 255, 0.94)",
     paddingHorizontal: 16,
     paddingTop: 10,
     paddingBottom: 12,
     borderBottomWidth: 1,
-    borderBottomColor: "#E0E8DC",
+    borderBottomColor: "#C8DCBE",
   },
   companionBanner: {
     flexDirection: "row",
@@ -564,7 +610,7 @@ const styles = StyleSheet.create({
     width: 40,
     height: 40,
     borderRadius: 20,
-    backgroundColor: "#57E165",
+    backgroundColor: "#55903B",
     alignItems: "center",
     justifyContent: "center",
     elevation: 3,
@@ -583,24 +629,24 @@ const styles = StyleSheet.create({
     height: 44,
     paddingHorizontal: 14,
     borderWidth: 1,
-    borderColor: "#D8E2D4",
+    borderColor: "#C8DCBE",
   },
   searchInput: {
     flex: 1,
     fontSize: 13.5,
-    color: "#504B3A",
+    color: "#2D3B26",
     fontWeight: "500",
   },
   searchButton: {
     height: 44,
     paddingHorizontal: 18,
     borderRadius: 999,
-    backgroundColor: "#57E165",
+    backgroundColor: "#55903B",
     alignItems: "center",
     justifyContent: "center",
   },
   searchButtonText: {
-    color: "#504B3A",
+    color: "#FFFFFF",
     fontWeight: "800",
     fontSize: 13.5,
   },
@@ -649,7 +695,9 @@ const styles = StyleSheet.create({
     fontWeight: "500",
   },
   countBadge: {
-    backgroundColor: "#57E165",
+    backgroundColor: "#E4F4E1",
+    borderWidth: 1,
+    borderColor: "#A5C695",
     paddingHorizontal: 10,
     paddingVertical: 4,
     borderRadius: 999,
@@ -657,7 +705,7 @@ const styles = StyleSheet.create({
   countBadgeText: {
     fontSize: 11,
     fontWeight: "800",
-    color: "#504B3A",
+    color: "#55903B",
   },
   featuredScroll: {
     gap: 14,
@@ -743,21 +791,21 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   categoryChip: {
-    backgroundColor: "rgba(255, 255, 255, 0.88)",
+    backgroundColor: "rgba(255, 255, 255, 0.92)",
     paddingHorizontal: 16,
     paddingVertical: 8,
     borderRadius: 999,
     borderWidth: 1,
-    borderColor: "#DCE5D8",
+    borderColor: "#C8DCBE",
   },
   categoryChipActive: {
-    backgroundColor: "#504B3A",
-    borderColor: "#504B3A",
+    backgroundColor: "#55903B",
+    borderColor: "#55903B",
   },
   categoryChipText: {
     fontSize: 13,
     fontWeight: "700",
-    color: "#646F58",
+    color: "#4F6347",
   },
   categoryChipTextActive: {
     color: "#FFFFFF",
@@ -790,13 +838,13 @@ const styles = StyleSheet.create({
     borderColor: THEME.colors.border,
   },
   retryButton: {
-    backgroundColor: "#57E165",
+    backgroundColor: "#55903B",
     paddingHorizontal: 22,
     paddingVertical: 10,
     borderRadius: 999,
   },
   retryButtonText: {
-    color: "#504B3A",
+    color: "#FFFFFF",
     fontWeight: "800",
   },
   emptyBox: {
@@ -807,5 +855,61 @@ const styles = StyleSheet.create({
     marginTop: 12,
     borderWidth: 1,
     borderColor: THEME.colors.border,
+  },
+  guestUnlockCard: {
+    backgroundColor: "rgba(255, 255, 255, 0.96)",
+    borderRadius: 22,
+    padding: 20,
+    alignItems: "center",
+    marginTop: 8,
+    marginBottom: 8,
+    borderWidth: 1,
+    borderColor: THEME.colors.border,
+    ...THEME.shadow.subtle,
+  },
+  guestUnlockBadge: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 5,
+    backgroundColor: THEME.colors.brandSoftBg,
+    borderWidth: 1,
+    borderColor: THEME.colors.brandSoftBorder,
+    borderRadius: 999,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    marginBottom: 8,
+  },
+  guestUnlockBadgeText: {
+    fontSize: 10.5,
+    fontWeight: "800",
+    color: THEME.colors.brandDark,
+    letterSpacing: 0.4,
+  },
+  guestUnlockTitle: {
+    fontSize: 16,
+    fontWeight: "800",
+    color: THEME.colors.textPrimary,
+    textAlign: "center",
+  },
+  guestUnlockSub: {
+    fontSize: 12.5,
+    color: THEME.colors.textSecondary,
+    textAlign: "center",
+    lineHeight: 18,
+    marginTop: 4,
+    marginBottom: 14,
+  },
+  guestUnlockBtn: {
+    backgroundColor: THEME.colors.brand,
+    borderColor: THEME.colors.brandBorder,
+    borderWidth: 1,
+    borderRadius: 999,
+    paddingHorizontal: 22,
+    paddingVertical: 11,
+  },
+  guestUnlockBtnText: {
+    color: "#FFFFFF",
+    fontSize: 13.5,
+    fontWeight: "800",
   },
 });

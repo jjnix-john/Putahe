@@ -310,7 +310,7 @@ export default function ThreadDetailScreen() {
         />
         <SystemBackground>
           <View style={styles.centerBox}>
-            <ActivityIndicator size="large" color="#57E165" />
+            <ActivityIndicator size="large" color="#55903B" />
           </View>
         </SystemBackground>
       </>
@@ -471,7 +471,7 @@ export default function ThreadDetailScreen() {
                         <Ionicons
                           name="restaurant-outline"
                           size={12}
-                          color="#2F9E44"
+                          color="#55903B"
                         />
                         <Text style={styles.tagText}>#{post.recipe_tag}</Text>
                       </View>
@@ -488,7 +488,7 @@ export default function ThreadDetailScreen() {
                               <Ionicons
                                 name="thumbs-up"
                                 size={10}
-                                color="#504B3A"
+                                color="#FFFFFF"
                               />
                             </View>
                             <Text style={styles.engagementText}>
@@ -519,7 +519,7 @@ export default function ThreadDetailScreen() {
                       <Ionicons
                         name={liked ? "thumbs-up" : "thumbs-up-outline"}
                         size={19}
-                        color={liked ? "#2F9E44" : "#646F58"}
+                        color={liked ? "#55903B" : "#4F6347"}
                       />
                       <Text
                         style={[
@@ -623,9 +623,9 @@ export default function ThreadDetailScreen() {
               disabled={submitting || !replyBody.trim()}
             >
               {submitting ? (
-                <ActivityIndicator color="#504B3A" size="small" />
+                <ActivityIndicator color="#FFFFFF" size="small" />
               ) : (
-                <Ionicons name="send" size={17} color="#504B3A" />
+                <Ionicons name="send" size={17} color="#FFFFFF" />
               )}
             </Pressable>
           </View>
@@ -673,13 +673,13 @@ const styles = StyleSheet.create({
   },
   goBackBtn: {
     marginTop: 14,
-    backgroundColor: "#57E165",
+    backgroundColor: "#55903B",
     paddingHorizontal: 20,
     paddingVertical: 10,
     borderRadius: 999,
   },
   goBackBtnText: {
-    color: "#504B3A",
+    color: "#FFFFFF",
     fontWeight: "800",
   },
   listContent: {
@@ -742,9 +742,9 @@ const styles = StyleSheet.create({
     color: "#504B3A",
   },
   ownerBadge: {
-    backgroundColor: "#EEFBF0",
+    backgroundColor: "#E4F4E1",
     borderWidth: 1,
-    borderColor: "#B7EFC0",
+    borderColor: "#A5C695",
     paddingHorizontal: 7,
     paddingVertical: 1,
     borderRadius: 999,
@@ -752,7 +752,7 @@ const styles = StyleSheet.create({
   ownerBadgeText: {
     fontSize: 10,
     fontWeight: "800",
-    color: "#2F9E44",
+    color: "#55903B",
   },
   timeMetaRow: {
     flexDirection: "row",
@@ -798,8 +798,8 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     alignSelf: "flex-start",
-    backgroundColor: "#EEFBF0",
-    borderColor: "#CDEFD2",
+    backgroundColor: "#E4F4E1",
+    borderColor: "#C8DCBE",
     borderWidth: 1,
     borderRadius: 999,
     paddingHorizontal: 10,
@@ -810,7 +810,7 @@ const styles = StyleSheet.create({
   tagText: {
     fontSize: 12,
     fontWeight: "700",
-    color: "#2F9E44",
+    color: "#55903B",
   },
   engagementRow: {
     flexDirection: "row",
@@ -828,7 +828,7 @@ const styles = StyleSheet.create({
     width: 20,
     height: 20,
     borderRadius: 10,
-    backgroundColor: "#57E165",
+    backgroundColor: "#55903B",
     alignItems: "center",
     justifyContent: "center",
   },
@@ -862,7 +862,7 @@ const styles = StyleSheet.create({
     color: "#646F58",
   },
   socialBtnTextLiked: {
-    color: "#2F9E44",
+    color: "#55903B",
     fontWeight: "800",
   },
   errorBanner: {
@@ -926,13 +926,13 @@ const styles = StyleSheet.create({
     width: 38,
     height: 38,
     borderRadius: 19,
-    backgroundColor: "#57E165",
+    backgroundColor: "#55903B",
     alignItems: "center",
     justifyContent: "center",
     marginBottom: 1,
   },
   sendBtnDisabled: {
-    backgroundColor: "#E4EAE0",
+    backgroundColor: "#C8DCBE",
   },
   modalBackdrop: {
     flex: 1,

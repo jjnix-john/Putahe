@@ -19,7 +19,7 @@ import { toSafeErrorMessage } from "@/lib/security";
 import { SystemBackground } from "@/components/SystemBackground";
 
 export default function SignInScreen() {
-  const { signIn } = useAuth();
+  const { signIn, isGuest, continueAsGuest } = useAuth();
   const insets = useSafeAreaInsets();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -56,6 +56,11 @@ export default function SignInScreen() {
     }
   }
 
+  function handleContinueAsGuest() {
+    continueAsGuest();
+    router.replace("/(tabs)");
+  }
+
   function handleSocialLogin(provider: string) {
     Alert.alert(
       `${provider} Sign In`,
@@ -81,17 +86,21 @@ export default function SignInScreen() {
         keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}
       >
-        {/* Top bar with circular back button */}
-        <View style={styles.topBar}>
-          <Pressable
-            style={styles.backButton}
-            onPress={() => router.replace("/(tabs)")}
-            accessibilityRole="button"
-            accessibilityLabel="Back to Discover"
-          >
-            <Ionicons name="chevron-back" size={20} color="#504B3A" />
-          </Pressable>
-        </View>
+        {/* Top bar with back button (only when returning to Guest preview) */}
+        {isGuest && (
+          <View style={styles.topBar}>
+            <Pressable
+              style={styles.backButton}
+              onPress={() =>
+                router.canGoBack() ? router.back() : router.replace("/(tabs)")
+              }
+              accessibilityRole="button"
+              accessibilityLabel="Back to Guest Preview"
+            >
+              <Ionicons name="chevron-back" size={20} color="#504B3A" />
+            </Pressable>
+          </View>
+        )}
 
         {/* Main Card Area */}
         <View style={styles.formContainer}>
@@ -177,7 +186,7 @@ export default function SignInScreen() {
               android_ripple={{ color: "rgba(80,75,58,0.15)" }}
             >
               {loading ? (
-                <ActivityIndicator color="#504B3A" size="small" />
+                <ActivityIndicator color="#FFFFFF" size="small" />
               ) : (
                 <Text style={styles.primaryButtonText}>Login</Text>
               )}
@@ -196,6 +205,20 @@ export default function SignInScreen() {
               <Text style={styles.switchLink}>Sign Up here</Text>
             </Pressable>
           </View>
+
+          {/* Guest Preview Option */}
+          <Pressable
+            style={styles.guestButton}
+            onPress={handleContinueAsGuest}
+            disabled={loading}
+            accessibilityRole="button"
+            accessibilityLabel="Continue as Guest with 20-recipe preview"
+          >
+            <Ionicons name="compass-outline" size={17} color="#55903B" />
+            <Text style={styles.guestButtonText}>
+              Continue as Guest (20-recipe preview)
+            </Text>
+          </Pressable>
 
           {/* Divider */}
           <View style={styles.divider} />
@@ -264,14 +287,14 @@ const styles = StyleSheet.create({
     shadowRadius: 6,
   },
   formContainer: {
-    backgroundColor: "rgba(255, 255, 255, 0.92)",
+    backgroundColor: "rgba(255, 255, 255, 0.95)",
     borderRadius: 28,
     paddingHorizontal: 22,
     paddingVertical: 28,
     borderWidth: 1,
-    borderColor: "#E6EAE1",
+    borderColor: "#C8DCBE",
     elevation: 4,
-    shadowColor: "#504B3A",
+    shadowColor: "#2D3B26",
     shadowOffset: { width: 0, height: 6 },
     shadowOpacity: 0.08,
     shadowRadius: 16,
@@ -319,9 +342,9 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
     marginBottom: 14,
     borderWidth: 1,
-    borderColor: "#DCE2D5",
+    borderColor: "#C8DCBE",
     elevation: 2,
-    shadowColor: "#504B3A",
+    shadowColor: "#2D3B26",
     shadowOffset: { width: 0, height: 2 },
     shadowOpacity: 0.05,
     shadowRadius: 6,
@@ -330,7 +353,7 @@ const styles = StyleSheet.create({
     width: 28,
     height: 28,
     borderRadius: 14,
-    backgroundColor: "#F2F5EF",
+    backgroundColor: "#E4F4E1",
     alignItems: "center",
     justifyContent: "center",
     marginRight: 10,
@@ -371,15 +394,15 @@ const styles = StyleSheet.create({
   primaryButton: {
     width: "100%",
     height: 52,
-    backgroundColor: "#57E165",
+    backgroundColor: "#55903B",
     borderRadius: 999,
     alignItems: "center",
     justifyContent: "center",
     borderWidth: 1,
-    borderColor: "#46C953",
+    borderColor: "#477A31",
   },
   primaryButtonText: {
-    color: "#504B3A",
+    color: "#FFFFFF",
     fontSize: 16,
     fontWeight: "800",
     letterSpacing: 0.3,
@@ -396,9 +419,26 @@ const styles = StyleSheet.create({
   },
   switchLink: {
     fontSize: 13,
-    color: "#646F58",
+    color: "#55903B",
     fontWeight: "800",
     textDecorationLine: "underline",
+  },
+  guestButton: {
+    marginTop: 14,
+    height: 46,
+    borderRadius: 999,
+    backgroundColor: "#E4F4E1",
+    borderWidth: 1,
+    borderColor: "#A5C695",
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 8,
+  },
+  guestButtonText: {
+    fontSize: 13,
+    fontWeight: "700",
+    color: "#2D3B26",
   },
   divider: {
     height: 1,

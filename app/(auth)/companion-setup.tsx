@@ -192,8 +192,8 @@ export default function CompanionSetupScreen() {
                     style={[
                       styles.avatarChoice,
                       isSelected && {
-                        borderColor: "#57E165",
-                        backgroundColor: "#EDF9EE",
+                        borderColor: "#55903B",
+                        backgroundColor: "#E4F4E1",
                         transform: [{ scale: 1.04 }],
                       },
                     ]}
@@ -205,7 +205,7 @@ export default function CompanionSetupScreen() {
                     />
                     {isSelected && (
                       <View style={styles.checkBadge}>
-                        <Ionicons name="checkmark" size={11} color="#504B3A" />
+                        <Ionicons name="checkmark" size={11} color="#FFFFFF" />
                       </View>
                     )}
                   </Pressable>
@@ -257,13 +257,13 @@ export default function CompanionSetupScreen() {
                 android_ripple={{ color: "rgba(80,75,58,0.15)" }}
               >
                 {saving ? (
-                  <ActivityIndicator color="#504B3A" size="small" />
+                  <ActivityIndicator color="#FFFFFF" size="small" />
                 ) : (
                   <View style={styles.buttonInner}>
                     <Text style={styles.primaryButtonText}>
                       Start Cooking Together
                     </Text>
-                    <Ionicons name="arrow-forward" size={18} color="#504B3A" />
+                    <Ionicons name="arrow-forward" size={18} color="#FFFFFF" />
                   </View>
                 )}
               </Pressable>
@@ -443,7 +443,7 @@ const styles = StyleSheet.create({
     width: 20,
     height: 20,
     borderRadius: 10,
-    backgroundColor: "#57E165",
+    backgroundColor: "#55903B",
     borderWidth: 2,
     borderColor: "#FFFFFF",
     alignItems: "center",
@@ -465,7 +465,7 @@ const styles = StyleSheet.create({
     width: 28,
     height: 28,
     borderRadius: 14,
-    backgroundColor: "#EDF7EE",
+    backgroundColor: "#E4F4E1",
     alignItems: "center",
     justifyContent: "center",
     marginRight: 10,
@@ -502,12 +502,12 @@ const styles = StyleSheet.create({
   primaryButton: {
     width: "100%",
     height: 52,
-    backgroundColor: "#57E165",
+    backgroundColor: "#55903B",
     borderRadius: 999,
     alignItems: "center",
     justifyContent: "center",
     borderWidth: 1,
-    borderColor: "#46C953",
+    borderColor: "#477A31",
   },
   buttonInner: {
     flexDirection: "row",
@@ -515,7 +515,7 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   primaryButtonText: {
-    color: "#504B3A",
+    color: "#FFFFFF",
     fontSize: 15.5,
     fontWeight: "800",
   },

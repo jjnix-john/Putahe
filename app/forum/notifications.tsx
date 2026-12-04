@@ -320,7 +320,7 @@ export default function ForumNotificationsScreen() {
 
           {loading ? (
             <View style={styles.centerBox}>
-              <ActivityIndicator size="large" color="#57E165" />
+              <ActivityIndicator size="large" color="#55903B" />
             </View>
           ) : error ? (
             <View style={styles.centerBox}>
@@ -363,8 +363,8 @@ export default function ForumNotificationsScreen() {
               refreshControl={
                 <RefreshControl
                   refreshing={refreshing}
-                  tintColor="#57E165"
-                  colors={["#57E165"]}
+                  tintColor="#55903B"
+                  colors={["#55903B", "#7EAF67"]}
                   onRefresh={() => {
                     setRefreshing(true);
                     loadNotifications(true);
@@ -390,28 +390,28 @@ export default function ForumNotificationsScreen() {
                   notif.type === "like"
                     ? {
                         icon: "thumbs-up" as const,
-                        bg: "#57E165",
-                        color: "#504B3A",
+                        bg: "#55903B",
+                        color: "#FFFFFF",
                         verb: "liked your post",
                       }
                     : notif.type === "comment"
                       ? {
                           icon: "chatbubble" as const,
-                          bg: "#646F58",
+                          bg: "#7EAF67",
                           color: "#FFFFFF",
                           verb: "commented on",
                         }
                       : notif.type === "share"
                         ? {
                             icon: "arrow-redo" as const,
-                            bg: "#504B3A",
+                            bg: "#2D3B26",
                             color: "#FFFFFF",
                             verb: "shared your post",
                           }
                         : {
                             icon: "sparkles" as const,
-                            bg: "#57E165",
-                            color: "#504B3A",
+                            bg: "#55903B",
+                            color: "#FFFFFF",
                             verb: "published",
                           };
 
@@ -546,16 +546,16 @@ const styles = StyleSheet.create({
     borderColor: "#E0E6DC",
   },
   filterChipActive: {
-    backgroundColor: "#57E165",
-    borderColor: "#46C953",
+    backgroundColor: "#55903B",
+    borderColor: "#477A31",
   },
   filterChipText: {
     fontSize: 13,
     fontWeight: "700",
-    color: "#646F58",
+    color: "#4F6347",
   },
   filterChipTextActive: {
-    color: "#504B3A",
+    color: "#FFFFFF",
     fontWeight: "800",
   },
   centerBox: {
@@ -575,13 +575,13 @@ const styles = StyleSheet.create({
   },
   retryBtn: {
     marginTop: 14,
-    backgroundColor: "#57E165",
+    backgroundColor: "#55903B",
     paddingHorizontal: 24,
     paddingVertical: 10,
     borderRadius: 999,
   },
   retryBtnText: {
-    color: "#504B3A",
+    color: "#FFFFFF",
     fontWeight: "800",
     fontSize: 13.5,
   },
@@ -607,7 +607,7 @@ const styles = StyleSheet.create({
     gap: 12,
   },
   notifRowUnread: {
-    backgroundColor: "#EEFBF0",
+    backgroundColor: "#E4F4E1",
   },
   avatarWrap: {
     position: "relative",
@@ -670,15 +670,15 @@ const styles = StyleSheet.create({
     marginTop: 4,
   },
   timestampUnread: {
-    color: "#3AA346",
+    color: "#55903B",
     fontWeight: "700",
   },
   unreadDot: {
     width: 10,
     height: 10,
     borderRadius: 5,
-    backgroundColor: "#57E165",
+    backgroundColor: "#55903B",
     borderWidth: 1.5,
-    borderColor: "#46C953",
+    borderColor: "#7EAF67",
   },
 });

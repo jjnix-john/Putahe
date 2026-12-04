@@ -77,7 +77,7 @@ export default function RecipeDetailScreen() {
         />
         <SystemBackground>
           <View className="flex-1 items-center justify-center">
-            <ActivityIndicator size="large" color="#57E165" />
+            <ActivityIndicator size="large" color="#55903B" />
           </View>
         </SystemBackground>
       </>
@@ -112,7 +112,7 @@ export default function RecipeDetailScreen() {
                   router.canGoBack() ? router.back() : router.replace("/(tabs)")
                 }
               >
-                <Text className="text-khaki font-bold">Go Back</Text>
+                <Text className="text-white font-bold">Go Back</Text>
               </Pressable>
             </View>
           </View>
@@ -288,16 +288,16 @@ export default function RecipeDetailScreen() {
             disabled={togglingSave}
             className={`mt-4 rounded-xl py-3.5 flex-row items-center justify-center gap-x-2 ${
               saved
-                ? "bg-[#EDF5EC] border border-[#D4E3D1]"
+                ? "bg-mint border border-mist"
                 : "bg-malachite active:opacity-80"
             }`}
           >
             <Ionicons
               name={saved ? "bookmark" : "bookmark-outline"}
               size={18}
-              color="#504B3A"
+              color={saved ? "#55903B" : "#FFFFFF"}
             />
-            <Text className="text-khaki font-bold">
+            <Text className={`font-bold ${saved ? "text-forest" : "text-white"}`}>
               {saved ? "Saved in Cookbook (Tap to Remove)" : "Save to Cookbook"}
             </Text>
           </Pressable>

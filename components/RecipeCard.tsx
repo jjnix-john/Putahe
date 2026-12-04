@@ -251,7 +251,7 @@ const styles = StyleSheet.create({
     marginTop: 4,
   },
   catBadge: {
-    backgroundColor: "#E8F8EA",
+    backgroundColor: THEME.colors.brandSoftBg,
     paddingHorizontal: 8,
     paddingVertical: 2.5,
     borderRadius: 999,
@@ -259,7 +259,7 @@ const styles = StyleSheet.create({
   catText: {
     fontSize: 11,
     fontWeight: "700",
-    color: "#4B6A4E",
+    color: THEME.colors.brand,
   },
   areaBadge: {
     backgroundColor: "#F2F4EF",
@@ -273,8 +273,8 @@ const styles = StyleSheet.create({
     color: THEME.colors.textSecondary,
   },
   matchedBadge: {
-    backgroundColor: "#DCFCE7",
-    borderColor: "#86EFAC",
+    backgroundColor: THEME.colors.brandSoftBg,
+    borderColor: THEME.colors.brandLight,
     borderWidth: 1,
     paddingHorizontal: 8,
     paddingVertical: 2,
@@ -283,7 +283,7 @@ const styles = StyleSheet.create({
   matchedText: {
     fontSize: 10.5,
     fontWeight: "800",
-    color: "#166534",
+    color: THEME.colors.brand,
   },
   missingBadge: {
     backgroundColor: "#FEF3C7",

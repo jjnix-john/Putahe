@@ -48,7 +48,7 @@ export default function TabLayout() {
   return (
     <Tabs
       screenOptions={{
-        tabBarActiveTintColor: THEME.colors.textPrimary,
+        tabBarActiveTintColor: THEME.colors.brand,
         tabBarInactiveTintColor: THEME.colors.textSecondary,
         tabBarStyle: {
           backgroundColor: THEME.colors.surface,
@@ -140,7 +140,7 @@ export default function TabLayout() {
             badgeCount > 0 ? (badgeCount > 9 ? "9+" : badgeCount) : undefined,
           tabBarBadgeStyle: {
             backgroundColor: THEME.colors.brand,
-            color: THEME.colors.textPrimary,
+            color: THEME.colors.brandTextOnBrand,
             fontSize: 10,
             fontWeight: "800",
           },

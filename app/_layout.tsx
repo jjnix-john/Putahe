@@ -1,9 +1,9 @@
 import "../global.css";
 import { useEffect, useState } from "react";
 import * as Linking from "expo-linking";
-import { router, Stack, type Href } from "expo-router";
+import { router, Stack, useSegments, type Href } from "expo-router";
 import { StatusBar } from "expo-status-bar";
-import { AuthProvider } from "@/stores/AuthContext";
+import { AuthProvider, useAuth } from "@/stores/AuthContext";
 import { RecipeProvider } from "@/stores/RecipeContext";
 import { PantryProvider } from "@/stores/PantryContext";
 import { initDatabase } from "@/lib/database";
@@ -41,6 +41,26 @@ async function handleAuthDeepLink(url: string) {
   } catch {
     // Ignore malformed or unrelated deep links
   }
+}
+
+function RootNavigator() {
+  const { session, isGuest, loading: authLoading } = useAuth();
+  const segments = useSegments();
+
+  useEffect(() => {
+    if (authLoading) return;
+    const inAuthGroup = segments[0] === "(auth)";
+    if (!session && !isGuest && !inAuthGroup) {
+      router.replace("/(auth)/sign-in");
+    }
+  }, [authLoading, session, isGuest, segments]);
+
+  return (
+    <>
+      <StatusBar style="dark" />
+      <Stack screenOptions={{ headerShown: false }} />
+    </>
+  );
 }
 
 export default function RootLayout() {
@@ -90,8 +110,7 @@ export default function RootLayout() {
     <AuthProvider>
       <RecipeProvider>
         <PantryProvider>
-          <StatusBar style="dark" />
-          <Stack screenOptions={{ headerShown: false }} />
+          <RootNavigator />
         </PantryProvider>
       </RecipeProvider>
     </AuthProvider>

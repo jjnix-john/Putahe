@@ -71,12 +71,6 @@ export default function ForumScreen() {
     session?.user.email?.split("@")[0] ||
     "Chef";
 
-  useEffect(() => {
-    if (!authLoading && !session) {
-      router.replace("/(auth)/sign-in");
-    }
-  }, [authLoading, session]);
-
   const loadAllForumData = useCallback(
     async (silent = false) => {
       if (!userId) return;
@@ -377,13 +371,50 @@ export default function ForumScreen() {
     });
   }
 
-  if (authLoading || !session) {
+  if (authLoading) {
     return (
-      <SystemBackground>
-        <View style={styles.centerBox}>
-          <ActivityIndicator size="large" color="#57E165" />
-        </View>
-      </SystemBackground>
+      <>
+        <Tabs.Screen options={{ title: "Community", headerRight: undefined }} />
+        <SystemBackground>
+          <View style={styles.centerBox}>
+            <ActivityIndicator size="large" color="#55903B" />
+          </View>
+        </SystemBackground>
+      </>
+    );
+  }
+
+  if (!session) {
+    return (
+      <>
+        <Tabs.Screen options={{ title: "Community", headerRight: undefined }} />
+        <SystemBackground>
+          <View style={styles.centerBox}>
+            <View style={styles.stateCard}>
+              <CompanionReaction
+                mood="curious"
+                size={120}
+                title="Join the Putahe Community"
+                subtitle="Sign in or create a free account to share recipes, swap kitchen tips, like posts, and unlock the full recipe library."
+              />
+              <View style={styles.guestCtaCol}>
+                <Pressable
+                  style={styles.guestSignInBtn}
+                  onPress={() => router.push("/(auth)/sign-in")}
+                >
+                  <Text style={styles.guestSignInText}>Sign In</Text>
+                </Pressable>
+                <Pressable
+                  style={styles.guestSignUpBtn}
+                  onPress={() => router.push("/(auth)/sign-up")}
+                >
+                  <Text style={styles.guestSignUpText}>Create Free Account</Text>
+                </Pressable>
+              </View>
+            </View>
+          </View>
+        </SystemBackground>
+      </>
     );
   }
 
@@ -444,7 +475,7 @@ export default function ForumScreen() {
               <Ionicons
                 name={activeTab === "feed" ? "newspaper" : "newspaper-outline"}
                 size={17}
-                color={activeTab === "feed" ? "#2F9E44" : "#7D8570"}
+                color={activeTab === "feed" ? "#55903B" : "#4F6347"}
               />
               <Text
                 style={[
@@ -470,7 +501,7 @@ export default function ForumScreen() {
                     : "person-circle-outline"
                 }
                 size={18}
-                color={activeTab === "profile" ? "#2F9E44" : "#7D8570"}
+                color={activeTab === "profile" ? "#55903B" : "#4F6347"}
               />
               <Text
                 style={[
@@ -488,7 +519,7 @@ export default function ForumScreen() {
             <View style={styles.flexOne}>
               {loading ? (
                 <View style={styles.centerBox}>
-                  <ActivityIndicator size="large" color="#57E165" />
+                  <ActivityIndicator size="large" color="#55903B" />
                 </View>
               ) : error ? (
                 <View style={styles.centerBox}>
@@ -516,8 +547,8 @@ export default function ForumScreen() {
                   refreshControl={
                     <RefreshControl
                       refreshing={refreshing}
-                      tintColor="#57E165"
-                      colors={["#57E165"]}
+                      tintColor="#55903B"
+                      colors={["#55903B", "#7EAF67"]}
                       onRefresh={() => {
                         setRefreshing(true);
                         loadAllForumData(true);
@@ -536,7 +567,7 @@ export default function ForumScreen() {
                             <Ionicons
                               name="notifications"
                               size={16}
-                              color="#504B3A"
+                              color="#FFFFFF"
                             />
                           </View>
                           <View style={styles.notifAlertTextCol}>
@@ -615,7 +646,7 @@ export default function ForumScreen() {
                             <Ionicons
                               name="bulb-outline"
                               size={17}
-                              color="#2F9E44"
+                              color="#55903B"
                             />
                             <Text style={styles.composerQuickText}>
                               Share Tip
@@ -712,7 +743,7 @@ export default function ForumScreen() {
             <View style={styles.flexOne}>
               {loading ? (
                 <View style={styles.centerBox}>
-                  <ActivityIndicator size="large" color="#57E165" />
+                  <ActivityIndicator size="large" color="#55903B" />
                 </View>
               ) : error ? (
                 <View style={styles.centerBox}>
@@ -740,8 +771,8 @@ export default function ForumScreen() {
               refreshControl={
                 <RefreshControl
                   refreshing={refreshing}
-                  tintColor="#57E165"
-                  colors={["#57E165"]}
+                  tintColor="#55903B"
+                  colors={["#55903B", "#7EAF67"]}
                   onRefresh={() => {
                     setRefreshing(true);
                     loadAllForumData(true);
@@ -792,7 +823,7 @@ export default function ForumScreen() {
                             style={styles.profilePrimaryBtn}
                             onPress={() => openComposer()}
                           >
-                            <Ionicons name="add" size={17} color="#504B3A" />
+                            <Ionicons name="add" size={17} color="#FFFFFF" />
                             <Text style={styles.profilePrimaryBtnText}>
                               New Post
                             </Text>
@@ -940,6 +971,41 @@ const styles = StyleSheet.create({
   flexOne: {
     flex: 1,
   },
+  guestCtaCol: {
+    width: "100%",
+    gap: 10,
+    marginTop: 18,
+  },
+  guestSignInBtn: {
+    width: "100%",
+    height: 48,
+    borderRadius: 999,
+    backgroundColor: "#55903B",
+    borderWidth: 1,
+    borderColor: "#477A31",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  guestSignInText: {
+    color: "#FFFFFF",
+    fontSize: 15,
+    fontWeight: "800",
+  },
+  guestSignUpBtn: {
+    width: "100%",
+    height: 46,
+    borderRadius: 999,
+    backgroundColor: "#E4F4E1",
+    borderWidth: 1,
+    borderColor: "#A5C695",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  guestSignUpText: {
+    color: "#2D3B26",
+    fontSize: 14,
+    fontWeight: "700",
+  },
   headerRightRow: {
     flexDirection: "row",
     alignItems: "center",
@@ -950,9 +1016,9 @@ const styles = StyleSheet.create({
     width: 36,
     height: 36,
     borderRadius: 18,
-    backgroundColor: "#EEFBF0",
+    backgroundColor: "#E4F4E1",
     borderWidth: 1,
-    borderColor: "#CDEFD2",
+    borderColor: "#C8DCBE",
     alignItems: "center",
     justifyContent: "center",
     position: "relative",
@@ -964,7 +1030,7 @@ const styles = StyleSheet.create({
     minWidth: 18,
     height: 18,
     borderRadius: 9,
-    backgroundColor: "#57E165",
+    backgroundColor: "#55903B",
     borderWidth: 1.5,
     borderColor: "#FFFFFF",
     alignItems: "center",
@@ -974,7 +1040,7 @@ const styles = StyleSheet.create({
   bellBadgeText: {
     fontSize: 10,
     fontWeight: "800",
-    color: "#504B3A",
+    color: "#FFFFFF",
   },
   signOutPill: {
     backgroundColor: "#F3F6F1",
@@ -1006,15 +1072,15 @@ const styles = StyleSheet.create({
     borderBottomColor: "transparent",
   },
   socialTabActive: {
-    borderBottomColor: "#57E165",
+    borderBottomColor: "#55903B",
   },
   socialTabText: {
     fontSize: 13.5,
     fontWeight: "700",
-    color: "#7D8570",
+    color: "#4F6347",
   },
   socialTabTextActive: {
-    color: "#504B3A",
+    color: "#2D3B26",
     fontWeight: "800",
   },
   feedPadding: {
@@ -1025,9 +1091,9 @@ const styles = StyleSheet.create({
   notifAlertStrip: {
     flexDirection: "row",
     alignItems: "center",
-    backgroundColor: "#EEFBF0",
+    backgroundColor: "#E4F4E1",
     borderWidth: 1,
-    borderColor: "#B7EFC0",
+    borderColor: "#A5C695",
     borderRadius: 14,
     paddingHorizontal: 12,
     paddingVertical: 10,
@@ -1038,7 +1104,7 @@ const styles = StyleSheet.create({
     width: 32,
     height: 32,
     borderRadius: 16,
-    backgroundColor: "#57E165",
+    backgroundColor: "#55903B",
     alignItems: "center",
     justifyContent: "center",
   },
@@ -1150,13 +1216,13 @@ const styles = StyleSheet.create({
   },
   retryBtn: {
     marginTop: 14,
-    backgroundColor: "#57E165",
+    backgroundColor: "#55903B",
     paddingHorizontal: 22,
     paddingVertical: 10,
     borderRadius: 999,
   },
   retryBtnText: {
-    color: "#504B3A",
+    color: "#FFFFFF",
     fontWeight: "800",
   },
   profileCard: {
@@ -1170,7 +1236,7 @@ const styles = StyleSheet.create({
   },
   profileCover: {
     height: 86,
-    backgroundColor: "#646F58",
+    backgroundColor: "#55903B",
     position: "relative",
     justifyContent: "flex-start",
     alignItems: "flex-end",
@@ -1183,8 +1249,8 @@ const styles = StyleSheet.create({
     width: 180,
     height: 120,
     borderRadius: 60,
-    backgroundColor: "#57E165",
-    opacity: 0.25,
+    backgroundColor: "#A5C695",
+    opacity: 0.3,
   },
   coverNotifBtn: {
     flexDirection: "row",
@@ -1236,7 +1302,7 @@ const styles = StyleSheet.create({
   profilePrimaryBtn: {
     flexDirection: "row",
     alignItems: "center",
-    backgroundColor: "#57E165",
+    backgroundColor: "#55903B",
     paddingHorizontal: 14,
     paddingVertical: 8,
     borderRadius: 999,
@@ -1245,7 +1311,7 @@ const styles = StyleSheet.create({
   profilePrimaryBtnText: {
     fontSize: 13,
     fontWeight: "800",
-    color: "#504B3A",
+    color: "#FFFFFF",
   },
   profileSecondaryBtn: {
     flexDirection: "row",

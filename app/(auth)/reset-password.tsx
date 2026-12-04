@@ -106,7 +106,7 @@ export default function ResetPasswordScreen() {
             {updated ? (
               <View style={styles.successBox}>
                 <View style={styles.sentBanner}>
-                  <Ionicons name="checkmark-circle" size={22} color="#2F9E44" />
+                  <Ionicons name="checkmark-circle" size={22} color="#55903B" />
                   <Text style={styles.sentText}>
                     Your password has been updated! You can continue to Putahe.
                   </Text>
@@ -170,7 +170,7 @@ export default function ResetPasswordScreen() {
                     android_ripple={{ color: "rgba(80,75,58,0.15)" }}
                   >
                     {loading ? (
-                      <ActivityIndicator color="#504B3A" size="small" />
+                      <ActivityIndicator color="#FFFFFF" size="small" />
                     ) : (
                       <Text style={styles.primaryButtonText}>
                         Update Password
@@ -270,8 +270,8 @@ const styles = StyleSheet.create({
   sentBanner: {
     flexDirection: "row",
     alignItems: "center",
-    backgroundColor: "#EDF5EC",
-    borderColor: "#D4E3D1",
+    backgroundColor: "#E4F4E1",
+    borderColor: "#A5C695",
     borderWidth: 1,
     borderRadius: 14,
     paddingHorizontal: 12,
@@ -304,7 +304,7 @@ const styles = StyleSheet.create({
     width: 28,
     height: 28,
     borderRadius: 14,
-    backgroundColor: "#F2F5EF",
+    backgroundColor: "#E4F4E1",
     alignItems: "center",
     justifyContent: "center",
     marginRight: 10,
@@ -333,15 +333,15 @@ const styles = StyleSheet.create({
   primaryButton: {
     width: "100%",
     height: 52,
-    backgroundColor: "#57E165",
+    backgroundColor: "#55903B",
     borderRadius: 999,
     alignItems: "center",
     justifyContent: "center",
     borderWidth: 1,
-    borderColor: "#46C953",
+    borderColor: "#477A31",
   },
   primaryButtonText: {
-    color: "#504B3A",
+    color: "#FFFFFF",
     fontSize: 16,
     fontWeight: "800",
     letterSpacing: 0.3,

@@ -123,7 +123,7 @@ export function EditPostModal({
                 {saving ? (
                   <ActivityIndicator
                     size="small"
-                    color={THEME.colors.textPrimary}
+                    color={THEME.colors.brandTextOnBrand}
                   />
                 ) : (
                   <Text
@@ -221,12 +221,12 @@ const styles = StyleSheet.create({
     alignItems: "center",
   },
   saveBtnDisabled: {
-    backgroundColor: "#E4EAE0",
+    backgroundColor: THEME.colors.border,
   },
   saveText: {
     fontSize: 13,
     fontWeight: "800",
-    color: THEME.colors.textPrimary,
+    color: THEME.colors.brandTextOnBrand,
   },
   saveTextDisabled: {
     color: THEME.colors.textSecondary,

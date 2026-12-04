@@ -201,18 +201,18 @@ export default function SnapScreen() {
                 className="bg-malachite rounded-xl py-4 flex-row items-center justify-center gap-x-2 active:opacity-80"
                 onPress={handleTakePhoto}
               >
-                <Ionicons name="camera" size={20} color="#504B3A" />
-                <Text className="text-khaki font-bold text-base">
+                <Ionicons name="camera" size={20} color="#FFFFFF" />
+                <Text className="text-white font-bold text-base">
                   Take a Photo
                 </Text>
               </Pressable>
 
               <Pressable
-                className="bg-white border border-olive-light rounded-xl py-4 flex-row items-center justify-center gap-x-2 active:opacity-70"
+                className="bg-mint border border-mist rounded-xl py-4 flex-row items-center justify-center gap-x-2 active:opacity-70"
                 onPress={handlePickImage}
               >
-                <Ionicons name="images-outline" size={20} color="#646F58" />
-                <Text className="text-olive font-bold text-base">
+                <Ionicons name="images-outline" size={20} color="#55903B" />
+                <Text className="text-khaki font-bold text-base">
                   Choose from Gallery
                 </Text>
               </Pressable>
@@ -253,7 +253,7 @@ export default function SnapScreen() {
             />
             <ActivityIndicator
               size="large"
-              color="#57E165"
+              color="#7EAF67"
               style={{ marginTop: 14 }}
             />
           </View>
@@ -283,7 +283,7 @@ export default function SnapScreen() {
                   router.push("/(auth)/sign-in");
                 }}
               >
-                <Text className="text-khaki font-bold">Sign In</Text>
+                <Text className="text-white font-bold">Sign In</Text>
               </Pressable>
               <Pressable
                 className="bg-[#F3F5F0] rounded-xl py-3 items-center active:opacity-70"
@@ -315,7 +315,7 @@ export default function SnapScreen() {
               className="mt-5 bg-malachite rounded-xl px-6 py-3 active:opacity-80"
               onPress={handleReset}
             >
-              <Text className="text-khaki font-bold">Go Back</Text>
+              <Text className="text-white font-bold">Go Back</Text>
             </Pressable>
           </View>
         </View>
@@ -340,7 +340,7 @@ export default function SnapScreen() {
               className="mt-5 bg-malachite rounded-xl px-6 py-3 active:opacity-80"
               onPress={handleReset}
             >
-              <Text className="text-khaki font-bold">Try Again</Text>
+              <Text className="text-white font-bold">Try Again</Text>
             </Pressable>
           </View>
         </View>
@@ -365,7 +365,7 @@ export default function SnapScreen() {
               className="mt-5 bg-malachite rounded-xl px-6 py-3 active:opacity-80"
               onPress={handleReset}
             >
-              <Text className="text-khaki font-bold">Try Again</Text>
+              <Text className="text-white font-bold">Try Again</Text>
             </Pressable>
           </View>
         </View>
@@ -466,11 +466,13 @@ export default function SnapScreen() {
             disabled={savedSnap || savingSnap}
             className={`rounded-xl py-3.5 items-center ${
               savedSnap
-                ? "bg-[#EDF5EC] border border-[#D4E3D1]"
+                ? "bg-mint border border-mist"
                 : "bg-malachite active:opacity-80"
             }`}
           >
-            <Text className="text-khaki font-bold">
+            <Text
+              className={`font-bold ${savedSnap ? "text-forest" : "text-white"}`}
+            >
               {savedSnap
                 ? "✓ Saved to Cookbook"
                 : savingSnap

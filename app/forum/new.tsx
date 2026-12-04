@@ -94,7 +94,7 @@ export default function NewThreadScreen() {
               ]}
             >
               {submitting ? (
-                <ActivityIndicator size="small" color="#504B3A" />
+                <ActivityIndicator size="small" color="#FFFFFF" />
               ) : (
                 <Text
                   style={[
@@ -190,7 +190,7 @@ export default function NewThreadScreen() {
           {/* Topic / Recipe Tag Section */}
           <Text style={styles.tagLabel}>Tag a Dish or Topic (optional)</Text>
           <View style={styles.tagInputRow}>
-            <Ionicons name="pricetag-outline" size={16} color="#2F9E44" />
+            <Ionicons name="pricetag-outline" size={16} color="#55903B" />
             <TextInput
               style={styles.tagInput}
               placeholder="e.g. Adobo, Sinigang, Pasta…"
@@ -260,7 +260,7 @@ export default function NewThreadScreen() {
             ]}
           >
             {submitting ? (
-              <ActivityIndicator color="#504B3A" />
+              <ActivityIndicator color="#FFFFFF" />
             ) : (
               <Text
                 style={[
@@ -296,22 +296,22 @@ const styles = StyleSheet.create({
     borderColor: "#DCE4D8",
   },
   headerPostBtn: {
-    backgroundColor: "#57E165",
+    backgroundColor: "#55903B",
     paddingHorizontal: 16,
     paddingVertical: 6,
     borderRadius: 999,
     marginRight: 6,
   },
   headerPostBtnDisabled: {
-    backgroundColor: "#E8ECE4",
+    backgroundColor: "#C8DCBE",
   },
   headerPostBtnText: {
     fontSize: 13.5,
     fontWeight: "800",
-    color: "#504B3A",
+    color: "#FFFFFF",
   },
   headerPostBtnTextDisabled: {
-    color: "#7D8570",
+    color: "#4F6347",
   },
   authorRow: {
     flexDirection: "row",
@@ -434,16 +434,16 @@ const styles = StyleSheet.create({
     paddingVertical: 6,
   },
   quickTagChipSelected: {
-    backgroundColor: "#EEFBF0",
-    borderColor: "#57E165",
+    backgroundColor: "#E4F4E1",
+    borderColor: "#55903B",
   },
   quickTagText: {
     fontSize: 12.5,
     fontWeight: "700",
-    color: "#646F58",
+    color: "#4F6347",
   },
   quickTagTextSelected: {
-    color: "#2F9E44",
+    color: "#55903B",
     fontWeight: "800",
   },
   safetyCard: {
@@ -465,21 +465,21 @@ const styles = StyleSheet.create({
     lineHeight: 17,
   },
   submitBtn: {
-    backgroundColor: "#57E165",
+    backgroundColor: "#55903B",
     borderRadius: 14,
     paddingVertical: 14,
     alignItems: "center",
     justifyContent: "center",
   },
   submitBtnDisabled: {
-    backgroundColor: "#E8ECE4",
+    backgroundColor: "#C8DCBE",
   },
   submitBtnText: {
     fontSize: 15.5,
     fontWeight: "800",
-    color: "#504B3A",
+    color: "#FFFFFF",
   },
   submitBtnTextDisabled: {
-    color: "#7D8570",
+    color: "#4F6347",
   },
 });

@@ -10,6 +10,7 @@ import {
   View,
 } from "react-native";
 import { router } from "expo-router";
+import { useAuth } from "@/stores/AuthContext";
 import { usePantry } from "@/stores/PantryContext";
 import { useRecipes } from "@/stores/RecipeContext";
 import { PantryItem } from "@/components/PantryItem";
@@ -19,6 +20,8 @@ import { SystemBackground } from "@/components/SystemBackground";
 import type { AlmostMatch, ReadyMatch, Recipe } from "@/types/index";
 
 type Tab = "pantry" | "matches";
+
+const GUEST_RECIPE_LIMIT = 20;
 
 const COMMON_STAPLES = [
   "Chicken",
@@ -49,6 +52,8 @@ export default function PantryScreen() {
     findMatches,
   } = usePantry();
 
+  const { session } = useAuth();
+  const isGuestMode = !session;
   const { saveRecipe, removeSavedRecipe, isRecipeSaved } = useRecipes();
 
   const [activeTab, setActiveTab] = useState<Tab>("pantry");
@@ -105,23 +110,38 @@ export default function PantryScreen() {
     | { title: string; type: "ready"; data: ReadyMatch[] }
     | { title: string; type: "almost"; data: AlmostMatch[] };
 
+  const cappedReady = matchResults
+    ? isGuestMode
+      ? matchResults.ready.slice(0, GUEST_RECIPE_LIMIT)
+      : matchResults.ready
+    : [];
+  const remainingGuestSlots = Math.max(0, GUEST_RECIPE_LIMIT - cappedReady.length);
+  const cappedAlmost = matchResults
+    ? isGuestMode
+      ? matchResults.almost.slice(0, remainingGuestSlots)
+      : matchResults.almost
+    : [];
+  const totalUncappedMatches = matchResults
+    ? matchResults.ready.length + matchResults.almost.length
+    : 0;
+
   const sections: MatchSection[] = matchResults
     ? [
-        ...(matchResults.ready.length > 0
+        ...(cappedReady.length > 0
           ? [
               {
-                title: `✅ Ready to Cook (${matchResults.ready.length})`,
+                title: `✅ Ready to Cook (${cappedReady.length})`,
                 type: "ready" as const,
-                data: matchResults.ready,
+                data: cappedReady,
               },
             ]
           : []),
-        ...(matchResults.almost.length > 0
+        ...(cappedAlmost.length > 0
           ? [
               {
-                title: `🌿 Cook With Your Ingredients (${matchResults.almost.length})`,
+                title: `🌿 Cook With Your Ingredients (${cappedAlmost.length})`,
                 type: "almost" as const,
-                data: matchResults.almost,
+                data: cappedAlmost,
               },
             ]
           : []),
@@ -180,7 +200,7 @@ export default function PantryScreen() {
                 onPress={handleAdd}
                 disabled={!inputValue.trim()}
               >
-                <Text className="text-khaki font-bold text-sm">Add</Text>
+                <Text className="text-white font-bold text-sm">Add</Text>
               </Pressable>
             </View>
 
@@ -199,8 +219,8 @@ export default function PantryScreen() {
                     disabled={alreadyAdded}
                     className={`px-3 py-1.5 rounded-full border ${
                       alreadyAdded
-                        ? "bg-[#EDF5EC] border-[#C6DEC3] opacity-60"
-                        : "bg-[#F6F8F4] border-[#DCE2D5] active:opacity-75"
+                        ? "bg-mint border-sage opacity-70"
+                        : "bg-white border-mist active:opacity-75"
                     }`}
                   >
                     <Text className="text-xs font-bold text-khaki">
@@ -239,20 +259,24 @@ export default function PantryScreen() {
                 showsVerticalScrollIndicator={false}
               />
 
-              <View className="bg-white/95 border-t border-[#E8ECE4] px-4 py-3">
+              <View className="bg-white/95 border-t border-mist px-4 py-3">
                 <Pressable
                   className={`rounded-xl py-3.5 items-center ${
                     loading || activeCount === 0
-                      ? "bg-[#DCE4D8] opacity-60"
+                      ? "bg-mist opacity-65"
                       : "bg-malachite active:opacity-80"
                   }`}
                   onPress={handleFindMatches}
                   disabled={loading || activeCount === 0}
                 >
                   {loading ? (
-                    <ActivityIndicator color="#504B3A" />
+                    <ActivityIndicator color="#FFFFFF" />
                   ) : (
-                    <Text className="text-khaki font-bold text-base">
+                    <Text
+                      className={`font-bold text-base ${
+                        activeCount === 0 ? "text-khaki" : "text-white"
+                      }`}
+                    >
                       🍳  Find Recipes With My Ingredients ({activeCount})
                     </Text>
                   )}
@@ -281,7 +305,7 @@ export default function PantryScreen() {
               />
               <ActivityIndicator
                 size="small"
-                color="#57E165"
+                color="#7EAF67"
                 style={{ marginTop: 12 }}
               />
             </View>
@@ -301,7 +325,7 @@ export default function PantryScreen() {
                 className="mt-4 bg-malachite rounded-lg px-5 py-2 active:opacity-80"
                 onPress={handleFindMatches}
               >
-                <Text className="text-khaki font-bold">Retry</Text>
+                <Text className="text-white font-bold">Retry</Text>
               </Pressable>
             </View>
           </View>
@@ -328,7 +352,7 @@ export default function PantryScreen() {
                 className="mt-4 bg-malachite rounded-xl px-6 py-3 active:opacity-80"
                 onPress={() => setActiveTab("pantry")}
               >
-                <Text className="text-khaki font-bold">Go to My Pantry</Text>
+                <Text className="text-white font-bold">Go to My Pantry</Text>
               </Pressable>
             </View>
           </View>
@@ -343,19 +367,44 @@ export default function PantryScreen() {
             ListHeaderComponent={
               <CompanionReaction
                 mood={
-                  (matchResults?.ready.length ?? 0) > 0
+                  cappedReady.length > 0
                     ? "jumping"
                     : "discovering"
                 }
                 size={66}
                 compact
                 title={
-                  (matchResults?.ready.length ?? 0) > 0
-                    ? `${matchResults?.ready.length} dish(es) ready to cook right now!`
-                    : `Found ${matchResults?.almost.length ?? 0} dishes using your ingredients!`
+                  cappedReady.length > 0
+                    ? `${cappedReady.length} dish(es) ready to cook right now!`
+                    : `Found ${cappedAlmost.length} dishes using your ingredients!`
                 }
-                subtitle="Sorted by best ingredient match. Tap any dish to see what you have and what's needed."
+                subtitle={
+                  isGuestMode && totalUncappedMatches > GUEST_RECIPE_LIMIT
+                    ? `Showing ${GUEST_RECIPE_LIMIT} of ${totalUncappedMatches} matches in Guest Preview. Sign in to unlock all matches!`
+                    : "Sorted by best ingredient match. Tap any dish to see what you have and what's needed."
+                }
               />
+            }
+            ListFooterComponent={
+              isGuestMode ? (
+                <View className="bg-white/95 border border-[#DCE4D8] rounded-3xl p-5 items-center mt-3 mb-4">
+                  <Text className="text-khaki font-bold text-base text-center">
+                    Guest Preview (Up to {GUEST_RECIPE_LIMIT} Recipes)
+                  </Text>
+                  <Text className="text-olive-light text-xs text-center mt-1 leading-relaxed">
+                    Sign in to unlock every matching recipe from your pantry,
+                    Snap AI dish scanner, and Community discussions.
+                  </Text>
+                  <Pressable
+                    className="mt-3 bg-malachite rounded-full px-6 py-2.5 active:opacity-80"
+                    onPress={() => router.push("/(auth)/sign-in")}
+                  >
+                    <Text className="text-white font-bold text-sm">
+                      Sign In to Unlock All
+                    </Text>
+                  </Pressable>
+                </View>
+              ) : undefined
             }
             renderSectionHeader={({ section }) => (
               <View className="bg-white/90 px-3 py-1.5 rounded-lg self-start mb-2 mt-2 border border-[#DCE2D5]">

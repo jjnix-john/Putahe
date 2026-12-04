@@ -147,7 +147,7 @@ export const ThreadCard = memo(function ThreadCard({
             {likeCount > 0 && (
               <>
                 <View style={styles.reactionBubble}>
-                  <Ionicons name="thumbs-up" size={10} color="#504B3A" />
+                  <Ionicons name="thumbs-up" size={10} color="#FFFFFF" />
                 </View>
                 <Text style={styles.engagementText}>
                   {liked && likeCount > 1
@@ -181,7 +181,7 @@ export const ThreadCard = memo(function ThreadCard({
           <Ionicons
             name={liked ? "thumbs-up" : "thumbs-up-outline"}
             size={19}
-            color={liked ? "#2F9E44" : "#646F58"}
+            color={liked ? THEME.colors.brand : THEME.colors.textMuted}
           />
           <Text style={[styles.actionText, liked && styles.actionTextLiked]}>
             Like
@@ -268,9 +268,9 @@ const styles = StyleSheet.create({
     flexShrink: 1,
   },
   youBadge: {
-    backgroundColor: "#EDF9EE",
+    backgroundColor: THEME.colors.brandSoftBg,
     borderWidth: 1,
-    borderColor: "#B7EFC0",
+    borderColor: THEME.colors.brandLight,
     paddingHorizontal: 7,
     paddingVertical: 1,
     borderRadius: 999,
@@ -278,7 +278,7 @@ const styles = StyleSheet.create({
   youBadgeText: {
     fontSize: 10,
     fontWeight: "800",
-    color: "#2F9E44",
+    color: THEME.colors.brand,
   },
   timeMetaRow: {
     flexDirection: "row",
@@ -329,8 +329,8 @@ const styles = StyleSheet.create({
   tagChip: {
     flexDirection: "row",
     alignItems: "center",
-    backgroundColor: "#EEFBF0",
-    borderColor: "#CDEFD2",
+    backgroundColor: THEME.colors.brandSoftBg,
+    borderColor: THEME.colors.border,
     borderWidth: 1,
     borderRadius: 999,
     paddingHorizontal: 10,
@@ -358,7 +358,7 @@ const styles = StyleSheet.create({
     width: 20,
     height: 20,
     borderRadius: 10,
-    backgroundColor: "#57E165",
+    backgroundColor: THEME.colors.brand,
     alignItems: "center",
     justifyContent: "center",
   },
@@ -393,7 +393,7 @@ const styles = StyleSheet.create({
     color: "#646F58",
   },
   actionTextLiked: {
-    color: "#2F9E44",
+    color: THEME.colors.brand,
     fontWeight: "800",
   },
 });

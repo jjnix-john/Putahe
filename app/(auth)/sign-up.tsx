@@ -85,7 +85,7 @@ export default function SignUpScreen() {
           <View style={styles.successBox}>
             <View style={styles.formContainer}>
               <View style={styles.successIconCircle}>
-                <Ionicons name="checkmark" size={34} color="#504B3A" />
+                <Ionicons name="checkmark" size={34} color="#FFFFFF" />
               </View>
               <Text style={[styles.title, { textAlign: "center" }]}>
                 Account Created!
@@ -258,7 +258,7 @@ export default function SignUpScreen() {
               hitSlop={8}
             >
               {agreedToTerms && (
-                <Ionicons name="checkmark" size={14} color="#504B3A" />
+                <Ionicons name="checkmark" size={14} color="#FFFFFF" />
               )}
             </Pressable>
             <Text style={styles.consentText}>
@@ -283,7 +283,7 @@ export default function SignUpScreen() {
               android_ripple={{ color: "rgba(80,75,58,0.15)" }}
             >
               {loading ? (
-                <ActivityIndicator color="#504B3A" size="small" />
+                <ActivityIndicator color="#FFFFFF" size="small" />
               ) : (
                 <Text style={styles.primaryButtonText}>Create Account</Text>
               )}
@@ -368,14 +368,14 @@ const styles = StyleSheet.create({
     shadowRadius: 6,
   },
   formContainer: {
-    backgroundColor: "rgba(255, 255, 255, 0.92)",
+    backgroundColor: "rgba(255, 255, 255, 0.95)",
     borderRadius: 28,
     paddingHorizontal: 22,
     paddingVertical: 24,
     borderWidth: 1,
-    borderColor: "#E6EAE1",
+    borderColor: "#C8DCBE",
     elevation: 4,
-    shadowColor: "#504B3A",
+    shadowColor: "#2D3B26",
     shadowOffset: { width: 0, height: 6 },
     shadowOpacity: 0.08,
     shadowRadius: 16,
@@ -423,9 +423,9 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
     marginBottom: 12,
     borderWidth: 1,
-    borderColor: "#DCE2D5",
+    borderColor: "#C8DCBE",
     elevation: 2,
-    shadowColor: "#504B3A",
+    shadowColor: "#2D3B26",
     shadowOffset: { width: 0, height: 2 },
     shadowOpacity: 0.05,
     shadowRadius: 6,
@@ -434,7 +434,7 @@ const styles = StyleSheet.create({
     width: 28,
     height: 28,
     borderRadius: 14,
-    backgroundColor: "#F2F5EF",
+    backgroundColor: "#E4F4E1",
     alignItems: "center",
     justifyContent: "center",
     marginRight: 10,
@@ -469,8 +469,8 @@ const styles = StyleSheet.create({
     marginTop: 1,
   },
   consentCheckboxChecked: {
-    backgroundColor: "#57E165",
-    borderColor: "#46C953",
+    backgroundColor: "#55903B",
+    borderColor: "#477A31",
   },
   consentText: {
     flex: 1,
@@ -496,15 +496,15 @@ const styles = StyleSheet.create({
   primaryButton: {
     width: "100%",
     height: 52,
-    backgroundColor: "#57E165",
+    backgroundColor: "#55903B",
     borderRadius: 999,
     alignItems: "center",
     justifyContent: "center",
     borderWidth: 1,
-    borderColor: "#46C953",
+    borderColor: "#477A31",
   },
   primaryButtonText: {
-    color: "#504B3A",
+    color: "#FFFFFF",
     fontSize: 16,
     fontWeight: "800",
     letterSpacing: 0.3,
@@ -521,7 +521,7 @@ const styles = StyleSheet.create({
   },
   switchLink: {
     fontSize: 13,
-    color: "#646F58",
+    color: "#55903B",
     fontWeight: "800",
     textDecorationLine: "underline",
   },
@@ -567,7 +567,7 @@ const styles = StyleSheet.create({
     width: 68,
     height: 68,
     borderRadius: 34,
-    backgroundColor: "#57E165",
+    backgroundColor: "#55903B",
     alignItems: "center",
     justifyContent: "center",
     alignSelf: "center",

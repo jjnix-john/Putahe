@@ -24,8 +24,8 @@ export const PantryItem = memo(function PantryItem({
       <Switch
         value={ingredient.isActive}
         onValueChange={onToggle}
-        trackColor={{ false: "#D8DDD2", true: "#A8EEAF" }}
-        thumbColor={ingredient.isActive ? "#57E165" : "#5A6450"}
+        trackColor={{ false: "#C8DCBE", true: "#A5C695" }}
+        thumbColor={ingredient.isActive ? "#55903B" : "#4F6347"}
         accessibilityLabel={`Toggle ${ingredient.name}`}
       />
 
