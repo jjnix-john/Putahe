@@ -121,7 +121,7 @@ export default function SnapScreen() {
       setState({
         status: "result",
         imageUri: compressed.uri,
-        imageDataUri: `data:image/jpeg;base64,${compressed.base64}`,
+        imageDataUri: `data:image/jpeg;base64,${compressed.thumbnailBase64}`,
         result: snapResult,
       });
     } catch (e: unknown) {
@@ -188,17 +188,16 @@ export default function SnapScreen() {
     return (
       <SystemBackground>
         <View className="flex-1 items-center justify-center px-6">
-          <View className="w-full bg-white/95 border border-[#E2EAE0] rounded-3xl p-6 items-center">
+          <View className="w-full bg-white/95 border border-[#C8DCBE] rounded-3xl p-6 items-center">
             <CompanionReaction
               mood="curious"
-              size={125}
+              size={112}
               title="Snap a Dish"
-              subtitle="Take or choose a photo of any meal and your companion will inspect and reverse-engineer the recipe!"
             />
 
-            <View className="w-full gap-y-3 mt-5">
+            <View className="w-full gap-y-3 mt-6">
               <Pressable
-                className="bg-malachite rounded-xl py-4 flex-row items-center justify-center gap-x-2 active:opacity-80"
+                className="bg-malachite rounded-full py-4 flex-row items-center justify-center gap-x-2 active:opacity-80"
                 onPress={handleTakePhoto}
               >
                 <Ionicons name="camera" size={20} color="#FFFFFF" />
@@ -208,7 +207,7 @@ export default function SnapScreen() {
               </Pressable>
 
               <Pressable
-                className="bg-mint border border-mist rounded-xl py-4 flex-row items-center justify-center gap-x-2 active:opacity-70"
+                className="bg-mint border border-mist rounded-full py-4 flex-row items-center justify-center gap-x-2 active:opacity-70"
                 onPress={handlePickImage}
               >
                 <Ionicons name="images-outline" size={20} color="#55903B" />
@@ -218,20 +217,9 @@ export default function SnapScreen() {
               </Pressable>
             </View>
 
-            {/* Explicit AI-Generated Content & Upload Safety Disclaimer */}
-            <View className="mt-5 bg-[#F6F8F4] border border-[#DCE4D8] rounded-2xl p-3 flex-row items-start gap-x-2.5">
-              <Ionicons
-                name="information-circle-outline"
-                size={18}
-                color="#646F58"
-              />
-              <Text className="flex-1 text-xs text-olive leading-relaxed">
-                <Text className="font-bold text-khaki">AI Disclaimer: </Text>
-                Dish names, ingredients, and cooking steps are automated AI
-                estimates and may contain errors. Always verify ingredients for
-                allergens and dietary safety. Max upload size: 1.5 MB (JPEG/PNG).
-              </Text>
-            </View>
+            <Text className="mt-4 text-[11px] text-olive-light text-center">
+              AI estimate · Verify allergens &amp; safe cooking temps
+            </Text>
           </View>
         </View>
       </SystemBackground>
@@ -244,12 +232,11 @@ export default function SnapScreen() {
     return (
       <SystemBackground>
         <View className="flex-1 items-center justify-center px-8">
-          <View className="w-full bg-white/95 border border-[#E2EAE0] rounded-3xl p-6 items-center">
+          <View className="w-full bg-white/95 border border-[#C8DCBE] rounded-3xl p-6 items-center">
             <CompanionReaction
               mood="discovering"
-              size={130}
-              title="Inspecting your dish…"
-              subtitle="Smelling the spices and figuring out the secret ingredients!"
+              size={110}
+              title="Identifying dish…"
             />
             <ActivityIndicator
               size="large"
@@ -268,16 +255,15 @@ export default function SnapScreen() {
     return (
       <SystemBackground>
         <View className="flex-1 items-center justify-center px-8">
-          <View className="w-full bg-white/95 border border-[#E2EAE0] rounded-3xl p-6 items-center">
+          <View className="w-full bg-white/95 border border-[#C8DCBE] rounded-3xl p-6 items-center">
             <CompanionReaction
               mood="curious"
-              size={120}
-              title="Sign in to Snap a Dish"
-              subtitle="Create a free Putahe account or sign in to scan dishes with AI and save recipes to your cookbook."
+              size={105}
+              title="Sign in to Snap"
             />
             <View className="w-full gap-y-2.5 mt-5">
               <Pressable
-                className="bg-malachite rounded-xl py-3.5 items-center active:opacity-80"
+                className="bg-malachite rounded-full py-3.5 items-center active:opacity-80"
                 onPress={() => {
                   setState({ status: "idle" });
                   router.push("/(auth)/sign-in");
@@ -286,7 +272,7 @@ export default function SnapScreen() {
                 <Text className="text-white font-bold">Sign In</Text>
               </Pressable>
               <Pressable
-                className="bg-[#F3F5F0] rounded-xl py-3 items-center active:opacity-70"
+                className="bg-[#F3FAF1] rounded-full py-3 items-center active:opacity-70"
                 onPress={handleReset}
               >
                 <Text className="text-olive font-semibold">Go Back</Text>
@@ -304,15 +290,15 @@ export default function SnapScreen() {
     return (
       <SystemBackground>
         <View className="flex-1 items-center justify-center px-8">
-          <View className="w-full bg-white/95 border border-[#E2EAE0] rounded-3xl p-6 items-center">
+          <View className="w-full bg-white/95 border border-[#C8DCBE] rounded-3xl p-6 items-center">
             <CompanionReaction
               mood="curious"
-              size={120}
-              title="AI Vision not deployed yet"
-              subtitle="Deploy the identify-dish Supabase Edge Function and set your GEMINI_API_KEY (or OPENROUTER_API_KEY) secret in Supabase to enable live dish reverse-engineering."
+              size={105}
+              title="Snap unavailable"
+              subtitle="AI vision service is not configured yet."
             />
             <Pressable
-              className="mt-5 bg-malachite rounded-xl px-6 py-3 active:opacity-80"
+              className="mt-5 bg-malachite rounded-full px-7 py-3 active:opacity-80"
               onPress={handleReset}
             >
               <Text className="text-white font-bold">Go Back</Text>
@@ -329,15 +315,15 @@ export default function SnapScreen() {
     return (
       <SystemBackground>
         <View className="flex-1 items-center justify-center px-8">
-          <View className="w-full bg-white/95 border border-[#E2EAE0] rounded-3xl p-6 items-center">
+          <View className="w-full bg-white/95 border border-[#C8DCBE] rounded-3xl p-6 items-center">
             <CompanionReaction
               mood="sad"
-              size={125}
-              title="That doesn't look like food!"
-              subtitle="Your companion couldn't spot a dish. Try a clearer photo of a meal."
+              size={105}
+              title="No dish detected"
+              subtitle="Try a clearer photo of food."
             />
             <Pressable
-              className="mt-5 bg-malachite rounded-xl px-6 py-3 active:opacity-80"
+              className="mt-5 bg-malachite rounded-full px-7 py-3 active:opacity-80"
               onPress={handleReset}
             >
               <Text className="text-white font-bold">Try Again</Text>
@@ -354,15 +340,15 @@ export default function SnapScreen() {
     return (
       <SystemBackground>
         <View className="flex-1 items-center justify-center px-8">
-          <View className="w-full bg-white/95 border border-[#E2EAE0] rounded-3xl p-6 items-center">
+          <View className="w-full bg-white/95 border border-[#C8DCBE] rounded-3xl p-6 items-center">
             <CompanionReaction
               mood="sad"
-              size={125}
-              title="Something went wrong"
+              size={105}
+              title="Could not analyze"
               subtitle={state.message}
             />
             <Pressable
-              className="mt-5 bg-malachite rounded-xl px-6 py-3 active:opacity-80"
+              className="mt-5 bg-malachite rounded-full px-7 py-3 active:opacity-80"
               onPress={handleReset}
             >
               <Text className="text-white font-bold">Try Again</Text>
@@ -390,40 +376,21 @@ export default function SnapScreen() {
           resizeMode="cover"
         />
 
-        <View className="mx-3 -mt-4 mb-8 bg-white/95 border border-[#DCE4D8] rounded-3xl px-4 pt-4 pb-6">
-        {/* Companion Amazed / Jumping Reaction Banner */}
-        <CompanionReaction
-          mood={savedSnap ? "jumping" : "amazed"}
-          size={68}
-          compact
-          title={
-            savedSnap
-              ? "Added to your Cookbook!"
-              : `Aha! It's ${result.dish_name}!`
-          }
-          subtitle={
-            result.confidence_note ||
-            "Here are the ingredients and steps to cook it at home."
-          }
-        />
-
+        <View className="mx-3 -mt-5 mb-8 bg-white/95 border border-[#C8DCBE] rounded-3xl px-5 pt-5 pb-6">
         {/* Dish name */}
         <Text className="text-2xl font-bold text-khaki">
           {result.dish_name}
         </Text>
 
-        {/* Explicit AI-Generated Output Disclaimer Banner */}
-        <View className="mt-3 bg-[#F6F8F4] border border-[#DCE4D8] rounded-2xl p-3 flex-row items-start gap-x-2.5">
-          <Ionicons name="sparkles-outline" size={17} color="#646F58" />
-          <Text className="flex-1 text-xs text-olive leading-relaxed">
-            <Text className="font-bold text-khaki">
-              AI-Generated Estimate:{" "}
-            </Text>
-            This recipe was automatically generated by AI from your photo and
-            may be inaccurate. Always verify ingredients for food allergies,
-            dietary restrictions, and safe cooking temperatures.
+        {result.confidence_note ? (
+          <Text className="text-xs text-olive-light mt-1">
+            {result.confidence_note}
           </Text>
-        </View>
+        ) : null}
+
+        <Text className="text-[11px] text-olive-light mt-2">
+          AI estimate · Verify allergens &amp; safe cooking temps
+        </Text>
 
         {/* Ingredients */}
         <Text className="text-lg font-bold text-khaki mt-6 mb-3">

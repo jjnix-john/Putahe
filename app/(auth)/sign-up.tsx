@@ -3,6 +3,7 @@ import {
   ActivityIndicator,
   Alert,
   KeyboardAvoidingView,
+  Linking,
   Platform,
   Pressable,
   ScrollView,
@@ -30,12 +31,24 @@ export default function SignUpScreen() {
   const [agreedToTerms, setAgreedToTerms] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [success, setSuccess] = useState(false);
+  const [success, setSuccess] = useState<false | "session" | "confirm_email">(
+    false
+  );
 
   function handleShowPrivacyPolicy() {
+    const policyUrl = process.env.EXPO_PUBLIC_PRIVACY_POLICY_URL?.trim();
+    if (policyUrl && /^https?:\/\//i.test(policyUrl)) {
+      Linking.openURL(policyUrl).catch(() => {
+        Alert.alert(
+          "Terms & Privacy Policy",
+          "Putahe practices strict data minimization:\n\n• We collect only your email, display name, cooking companion preference, saved cookbook/pantry, and community forum posts.\n• Passwords are securely hashed and never logged.\n• AI dish analysis estimates are provided for informational purposes only.\n• You can permanently delete your account and all associated data at any time from Community → My Profile."
+        );
+      });
+      return;
+    }
     Alert.alert(
       "Terms & Privacy Policy",
-      "Putahe practices strict data minimization:\n\n• We collect only your email, display name, cooking companion preference, and community forum posts.\n• Passwords are securely hashed and never logged.\n• AI dish analysis estimates are provided for informational purposes only.\n• You can permanently delete your account and all associated data at any time from Community → My Profile."
+      "Putahe practices strict data minimization:\n\n• We collect only your email, display name, cooking companion preference, saved cookbook/pantry, and community forum posts.\n• Passwords are securely hashed and never logged.\n• AI dish analysis estimates are provided for informational purposes only.\n• You can permanently delete your account and all associated data at any time from Community → My Profile."
     );
   }
 
@@ -62,8 +75,8 @@ export default function SignUpScreen() {
     setError(null);
     setLoading(true);
     try {
-      await signUp(email.trim(), password, name.trim());
-      setSuccess(true);
+      const { hasSession } = await signUp(email.trim(), password, name.trim());
+      setSuccess(hasSession ? "session" : "confirm_email");
     } catch (e: unknown) {
       setError(toSafeErrorMessage(e, "Registration failed. Please try again."));
     } finally {
@@ -71,37 +84,55 @@ export default function SignUpScreen() {
     }
   }
 
-  function handleSocialLogin(provider: string) {
-    Alert.alert(
-      `${provider} Sign Up`,
-      `${provider} OAuth can be enabled in your Supabase Auth provider settings.`
-    );
-  }
-
   if (success) {
+    const needsEmailConfirmation = success === "confirm_email";
     return (
       <SystemBackground>
         <View style={styles.root}>
           <View style={styles.successBox}>
             <View style={styles.formContainer}>
               <View style={styles.successIconCircle}>
-                <Ionicons name="checkmark" size={34} color="#FFFFFF" />
+                <Ionicons
+                  name={needsEmailConfirmation ? "mail-open-outline" : "checkmark"}
+                  size={34}
+                  color="#FFFFFF"
+                />
               </View>
               <Text style={[styles.title, { textAlign: "center" }]}>
-                Account Created!
+                {needsEmailConfirmation
+                  ? "Confirm Your Email"
+                  : "Account Created!"}
               </Text>
               <Text style={[styles.subtitle, { marginBottom: 22 }]}>
-                We&apos;ve sent a confirmation link to{" "}
-                <Text style={styles.successEmail}>{email}</Text>. Next, let&apos;s
-                set up your personal Cooking Companion!
+                {needsEmailConfirmation ? (
+                  <>
+                    We&apos;ve sent a confirmation link to{" "}
+                    <Text style={styles.successEmail}>{email}</Text>. Open your
+                    inbox to verify your account, then sign in to pick your
+                    Cooking Companion!
+                  </>
+                ) : (
+                  <>
+                    Welcome to Putahe! Next, let&apos;s set up your personal
+                    Cooking Companion.
+                  </>
+                )}
               </Text>
               <View style={styles.primaryButtonWrapper}>
                 <Pressable
                   style={styles.primaryButton}
-                  onPress={() => router.replace("/(auth)/companion-setup")}
+                  onPress={() =>
+                    router.replace(
+                      needsEmailConfirmation
+                        ? "/(auth)/sign-in"
+                        : "/(auth)/companion-setup"
+                    )
+                  }
                 >
                   <Text style={styles.primaryButtonText}>
-                    Choose Cooking Companion
+                    {needsEmailConfirmation
+                      ? "Go to Sign In"
+                      : "Choose Cooking Companion"}
                   </Text>
                 </Pressable>
               </View>
@@ -147,10 +178,7 @@ export default function SignUpScreen() {
           {/* Heading + Subtitle */}
           <View style={styles.headerSection}>
             <Text style={styles.title}>Create Account</Text>
-            <Text style={styles.subtitle}>
-              Create a new account to get started and enjoy seamless access to
-              our features.
-            </Text>
+            <Text style={styles.subtitle}>Join Putahe</Text>
           </View>
 
           {error && (
@@ -262,15 +290,14 @@ export default function SignUpScreen() {
               )}
             </Pressable>
             <Text style={styles.consentText}>
-              I agree to the{" "}
+              I accept the{" "}
               <Text
                 style={styles.consentLink}
                 onPress={handleShowPrivacyPolicy}
               >
-                Terms of Use & Privacy Policy
-              </Text>{" "}
-              and consent to storing my account and forum activity. I can delete
-              my account and data at any time.
+                Terms &amp; Privacy Policy
+              </Text>
+              .
             </Text>
           </View>
 
@@ -298,32 +325,6 @@ export default function SignUpScreen() {
               hitSlop={8}
             >
               <Text style={styles.switchLink}>Sign In here</Text>
-            </Pressable>
-          </View>
-
-          {/* Divider */}
-          <View style={styles.divider} />
-
-          {/* Social Login Section */}
-          <Text style={styles.socialLabel}>Or Continue With Account</Text>
-          <View style={styles.socialRow}>
-            <Pressable
-              style={styles.socialCircle}
-              onPress={() => handleSocialLogin("Facebook")}
-            >
-              <Ionicons name="logo-facebook" size={22} color="#1877F2" />
-            </Pressable>
-            <Pressable
-              style={styles.socialCircle}
-              onPress={() => handleSocialLogin("Google")}
-            >
-              <Ionicons name="logo-google" size={20} color="#EA4335" />
-            </Pressable>
-            <Pressable
-              style={styles.socialCircle}
-              onPress={() => handleSocialLogin("Apple")}
-            >
-              <Ionicons name="logo-apple" size={22} color="#000000" />
             </Pressable>
           </View>
         </View>
@@ -524,39 +525,6 @@ const styles = StyleSheet.create({
     color: "#55903B",
     fontWeight: "800",
     textDecorationLine: "underline",
-  },
-  divider: {
-    height: 1,
-    backgroundColor: "#E4E8DF",
-    marginVertical: 18,
-  },
-  socialLabel: {
-    fontSize: 12,
-    color: "#7D8570",
-    textAlign: "center",
-    marginBottom: 12,
-    fontWeight: "600",
-  },
-  socialRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "center",
-    gap: 18,
-  },
-  socialCircle: {
-    width: 46,
-    height: 46,
-    borderRadius: 23,
-    backgroundColor: "#FFFFFF",
-    alignItems: "center",
-    justifyContent: "center",
-    borderWidth: 1,
-    borderColor: "#DCE2D5",
-    elevation: 2,
-    shadowColor: "#000000",
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.06,
-    shadowRadius: 4,
   },
   successBox: {
     flex: 1,

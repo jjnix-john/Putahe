@@ -4,14 +4,16 @@ import { Ionicons } from "@expo/vector-icons";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { THEME } from "@/constants/theme";
 import { useAuth } from "@/stores/AuthContext";
+import { useTheme } from "@/stores/ThemeContext";
 import {
   getNotifications,
-  getThreads,
+  getOwnPostSummaries,
   subscribeForumUnreadCount,
 } from "@/lib/forum";
 
 export default function TabLayout() {
   const { session } = useAuth();
+  const { colors } = useTheme();
   const insets = useSafeAreaInsets();
   const [forumUnread, setForumUnread] = useState(0);
 
@@ -26,8 +28,7 @@ export default function TabLayout() {
     let cancelled = false;
     (async () => {
       try {
-        const threads = await getThreads(uid);
-        const ownPosts = threads.filter((p) => p.author_id === uid);
+        const ownPosts = await getOwnPostSummaries(uid);
         const notifs = await getNotifications(uid, ownPosts);
         if (!cancelled) {
           setForumUnread(notifs.filter((n) => !n.is_read).length);
@@ -48,11 +49,11 @@ export default function TabLayout() {
   return (
     <Tabs
       screenOptions={{
-        tabBarActiveTintColor: THEME.colors.brand,
-        tabBarInactiveTintColor: THEME.colors.textSecondary,
+        tabBarActiveTintColor: colors.brand,
+        tabBarInactiveTintColor: colors.textSecondary,
         tabBarStyle: {
-          backgroundColor: THEME.colors.surface,
-          borderTopColor: THEME.colors.border,
+          backgroundColor: colors.surface,
+          borderTopColor: colors.border,
           borderTopWidth: 1,
           height: 56 + bottomInset,
           paddingTop: 6,
@@ -64,12 +65,12 @@ export default function TabLayout() {
           marginTop: 2,
         },
         headerStyle: {
-          backgroundColor: THEME.colors.surface,
+          backgroundColor: colors.surface,
         },
-        headerTintColor: THEME.colors.textPrimary,
+        headerTintColor: colors.textPrimary,
         headerTitleStyle: {
           fontWeight: "700",
-          color: THEME.colors.textPrimary,
+          color: colors.textPrimary,
         },
         headerShadowVisible: false,
         headerShown: true,
@@ -139,8 +140,8 @@ export default function TabLayout() {
           tabBarBadge:
             badgeCount > 0 ? (badgeCount > 9 ? "9+" : badgeCount) : undefined,
           tabBarBadgeStyle: {
-            backgroundColor: THEME.colors.brand,
-            color: THEME.colors.brandTextOnBrand,
+            backgroundColor: colors.brand,
+            color: colors.brandTextOnBrand,
             fontSize: 10,
             fontWeight: "800",
           },

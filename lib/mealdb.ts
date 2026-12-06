@@ -102,7 +102,7 @@ const CURATED_RECIPES: Recipe[] = [
     title: "Classic Chicken Pork Adobo",
     category: "Filipino",
     area: "Filipino",
-    thumbnail: "https://cdn.dummyjson.com/recipe-images/11.webp",
+    thumbnail: "local://fil-adobo",
     prepTimeMinutes: 15,
     cookTimeMinutes: 40,
     servings: 4,
@@ -128,7 +128,8 @@ const CURATED_RECIPES: Recipe[] = [
     title: "Sinigang na Baboy (Tamarind Pork Soup)",
     category: "Filipino",
     area: "Filipino",
-    thumbnail: "https://cdn.dummyjson.com/recipe-images/24.webp",
+    thumbnail:
+      "https://thumb.wikimedia.org/wikipedia/commons/thumb/c/c3/The_Best_Sinigang_Cuisine.jpg/330px-The_Best_Sinigang_Cuisine.jpg",
     prepTimeMinutes: 15,
     cookTimeMinutes: 50,
     servings: 5,
@@ -155,7 +156,8 @@ const CURATED_RECIPES: Recipe[] = [
     title: "Sinangag & Eggs (Filipino Garlic Fried Rice)",
     category: "Filipino",
     area: "Filipino",
-    thumbnail: "https://cdn.dummyjson.com/recipe-images/14.webp",
+    thumbnail:
+      "https://thumb.wikimedia.org/wikipedia/commons/thumb/9/9f/09530jfCuisine_Foods_Fruits_Philippines_Baliuag_Bulacanfvf_22.jpg/330px-09530jfCuisine_Foods_Fruits_Philippines_Baliuag_Bulacanfvf_22.jpg",
     prepTimeMinutes: 5,
     cookTimeMinutes: 10,
     servings: 3,
@@ -179,7 +181,8 @@ const CURATED_RECIPES: Recipe[] = [
     title: "Pancit Bihon Guisado",
     category: "Filipino",
     area: "Filipino",
-    thumbnail: "https://cdn.dummyjson.com/recipe-images/18.webp",
+    thumbnail:
+      "https://thumb.wikimedia.org/wikipedia/commons/thumb/e/ef/Pancit_Ilonggo_Style_-_12110747826.jpg/330px-Pancit_Ilonggo_Style_-_12110747826.jpg",
     prepTimeMinutes: 15,
     cookTimeMinutes: 20,
     servings: 4,
@@ -505,11 +508,34 @@ async function searchForkify(
  * Strictly deduplicates by both title and image URL so no repeating photos ever appear.
  */
 export async function getInitialRecipeCatalog(): Promise<Recipe[]> {
+  // Fetch TheMealDB's verified Filipino recipes right on boot for authentic matching photos
+  const filipinoMealDbPromise = fetchJson<CategoryListResponse>(
+    `${MEALDB_BASE_URL}/filter.php?a=Filipino`
+  )
+    .then(async (res) => {
+      const ids = (res.meals ?? []).slice(0, 8).map((m) => m.idMeal);
+      const settled = await Promise.allSettled(ids.map((id) => getMealById(id)));
+      return settled
+        .filter(
+          (r): r is PromiseFulfilledResult<Recipe> =>
+            r.status === "fulfilled" && r.value !== null
+        )
+        .map((r) => r.value);
+    })
+    .catch(() => [] as Recipe[]);
+
   const dummyPromise = fetchJson<DummyJsonResponse>(
     `${DUMMYJSON_BASE_URL}?limit=50`
   )
     .then((res) => (res.recipes ?? []).map(normalizeDummyRecipe))
     .catch(() => [] as Recipe[]);
+
+  const mealDbLetters = ["c", "b", "p", "s"];
+  const mealDbPromises = mealDbLetters.map((letter) =>
+    fetchJson<SearchResponse>(`${MEALDB_BASE_URL}/search.php?f=${letter}`)
+      .then((res) => (res.meals ?? []).map(normalizeMealDbRecipe))
+      .catch(() => [] as Recipe[])
+  );
 
   const forkifyQueries: { q: string; cat: string }[] = [
     { q: "chicken", cat: "Chicken" },
@@ -524,24 +550,21 @@ export async function getInitialRecipeCatalog(): Promise<Recipe[]> {
   ];
 
   const forkifyPromises = forkifyQueries.map(({ q, cat }) =>
-    searchForkify(q, cat, 28)
+    searchForkify(q, cat, 24)
   );
 
-  const mealDbLetters = ["c", "b", "p", "s"];
-  const mealDbPromises = mealDbLetters.map((letter) =>
-    fetchJson<SearchResponse>(`${MEALDB_BASE_URL}/search.php?f=${letter}`)
-      .then((res) => (res.meals ?? []).map(normalizeMealDbRecipe))
-      .catch(() => [] as Recipe[])
-  );
-
-  const [dummyRecipes, ...restBatches] = await Promise.all([
+  const [filipinoMeals, dummyRecipes, ...restBatches] = await Promise.all([
+    filipinoMealDbPromise,
     dummyPromise,
-    ...forkifyPromises,
     ...mealDbPromises,
+    ...forkifyPromises,
   ]);
 
+  // Prioritize verified full recipes with guaranteed-matching photos (Curated, TheMealDB, DummyJSON)
+  // ahead of Forkify summaries so featured dishes and top results always match their photos.
   const combined: Recipe[] = [
     ...CURATED_RECIPES,
+    ...filipinoMeals,
     ...dummyRecipes,
     ...restBatches.flat(),
   ];

@@ -30,11 +30,17 @@ const PREVIEW_MOODS: { key: CompanionMood; label: string }[] = [
 ];
 
 export default function CompanionSetupScreen() {
-  const { companion, saveCompanion } = useAuth();
+  const {
+    session,
+    isGuest,
+    companion,
+    defaultCompanionIconId,
+    saveCompanion,
+  } = useAuth();
   const insets = useSafeAreaInsets();
   const [name, setName] = useState(companion?.name ?? "");
   const [selectedIconId, setSelectedIconId] = useState(
-    companion?.iconId ?? COMPANION_OPTIONS[0].id
+    companion?.iconId ?? defaultCompanionIconId
   );
   const [previewMood, setPreviewMood] = useState<CompanionMood>("happy");
   const [saving, setSaving] = useState(false);
@@ -58,7 +64,7 @@ export default function CompanionSetupScreen() {
         name: cleanName,
         iconId: selectedIconId,
       });
-      router.replace("/(tabs)");
+      router.replace(session || isGuest ? "/(tabs)" : "/(auth)/sign-in");
     } catch (e: unknown) {
       setError(toSafeErrorMessage(e, "Could not save your companion."));
     } finally {
@@ -87,9 +93,13 @@ export default function CompanionSetupScreen() {
           <View style={styles.topBar}>
             <Pressable
               style={styles.backButton}
-              onPress={() => router.replace("/(tabs)")}
+              onPress={() =>
+                router.replace(session || isGuest ? "/(tabs)" : "/(auth)/sign-in")
+              }
               accessibilityRole="button"
-              accessibilityLabel="Back to Discover"
+              accessibilityLabel={
+                session || isGuest ? "Back to Discover" : "Back to Sign In"
+              }
             >
               <Ionicons name="chevron-back" size={20} color="#504B3A" />
             </Pressable>
@@ -101,10 +111,9 @@ export default function CompanionSetupScreen() {
 
           {/* Main Card */}
           <View style={styles.card}>
-            <Text style={styles.title}>Choose Your Cooking Companion</Text>
+            <Text style={styles.title}>Your Cooking Companion</Text>
             <Text style={styles.subtitle}>
-              Pick an avatar from the kitchen crew and give your personal chef
-              companion a name!
+              Pick a look and choose a name.
             </Text>
 
             {/* Large Selected Avatar + Reaction Pose Preview */}
@@ -123,21 +132,6 @@ export default function CompanionSetupScreen() {
                   style={styles.previewImage}
                   resizeMode="contain"
                 />
-              </View>
-              <View
-                style={[
-                  styles.specialtyBadge,
-                  { backgroundColor: selectedOption.badgeBg },
-                ]}
-              >
-                <Text
-                  style={[
-                    styles.specialtyTitle,
-                    { color: selectedOption.accentColor },
-                  ]}
-                >
-                  {selectedOption.defaultTitle}
-                </Text>
               </View>
               <Text style={styles.specialtyDesc}>
                 {selectedOption.specialty}
@@ -221,7 +215,7 @@ export default function CompanionSetupScreen() {
               </View>
               <TextInput
                 style={styles.input}
-                placeholder="e.g. Chef Kusinero, Lolo Putahe, Mia…"
+                placeholder="Enter a name…"
                 placeholderTextColor="#7D8570"
                 value={name}
                 onChangeText={setName}

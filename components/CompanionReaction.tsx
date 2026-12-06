@@ -10,6 +10,7 @@ import Animated, {
   withTiming,
 } from "react-native-reanimated";
 import { useAuth } from "@/stores/AuthContext";
+import { useTheme } from "@/stores/ThemeContext";
 import { formatChefName } from "@/lib/format";
 import {
   getCompanionMoodImage,
@@ -26,40 +27,33 @@ interface CompanionReactionProps {
   iconIdOverride?: string;
 }
 
-const MOOD_LABELS: Record<CompanionMood, string> = {
-  happy: "HAPPY",
-  sad: "OH NO…",
-  jumping: "YAY!",
-  discovering: "AHA!",
-  amazed: "WOW!",
-  curious: "HMM…",
-};
-
 /**
- * Renders the user's chosen Cooking Companion in one of the 6 full-body reaction poses
- * (`happy`, `sad`, `jumping`, `discovering`, `amazed`, `curious`) with a lively bounce.
+ * Renders the user's unique Cooking Companion in one of 6 reaction poses.
+ * Never displays a pre-set default name before the user names their companion.
  */
 export function CompanionReaction({
   mood,
   title,
   subtitle,
-  size = 115,
+  size = 96,
   compact = false,
   iconIdOverride,
 }: CompanionReactionProps) {
-  const { companion } = useAuth();
-  const activeIconId = iconIdOverride ?? companion?.iconId;
+  const { companion, defaultCompanionIconId } = useAuth();
+  const { colors } = useTheme();
+  const activeIconId =
+    iconIdOverride ?? companion?.iconId ?? defaultCompanionIconId;
   const option = getCompanionOption(activeIconId);
   const spriteSource = getCompanionMoodImage(activeIconId, mood);
-  const chefName = companion?.name
+  const customName = companion?.name?.trim()
     ? formatChefName(companion.name)
-    : option.defaultTitle;
+    : null;
 
   const floatY = useSharedValue(0);
 
   useEffect(() => {
-    const amplitude = mood === "jumping" ? -10 : mood === "sad" ? 3 : -5;
-    const duration = mood === "jumping" ? 450 : 950;
+    const amplitude = mood === "jumping" ? -8 : mood === "sad" ? 2 : -4;
+    const duration = mood === "jumping" ? 450 : 1000;
     floatY.value = withRepeat(
       withSequence(
         withTiming(amplitude, {
@@ -88,7 +82,10 @@ export function CompanionReaction({
       <View
         style={[
           styles.compactCard,
-          { borderColor: option.accentColor, backgroundColor: "rgba(255,255,255,0.94)" },
+          {
+            backgroundColor: colors.surfaceTranslucent,
+            borderColor: colors.border,
+          },
         ]}
       >
         <Animated.View style={animStyle}>
@@ -99,23 +96,23 @@ export function CompanionReaction({
           />
         </Animated.View>
         <View style={styles.compactTextCol}>
-          <View style={styles.moodTagRow}>
-            <View
-              style={[
-                styles.moodBadge,
-                { backgroundColor: option.badgeBg },
-              ]}
-            >
-              <Text
-                style={[styles.moodBadgeText, { color: option.accentColor }]}
-              >
-                {chefName} • {MOOD_LABELS[mood]}
-              </Text>
-            </View>
-          </View>
-          {title ? <Text style={styles.compactTitle}>{title}</Text> : null}
+          {customName ? (
+            <Text style={[styles.nameCaption, { color: option.accentColor }]}>
+              {customName}
+            </Text>
+          ) : null}
+          {title ? (
+            <Text style={[styles.compactTitle, { color: colors.textPrimary }]}>
+              {title}
+            </Text>
+          ) : null}
           {subtitle ? (
-            <Text style={styles.compactSubtitle}>{subtitle}</Text>
+            <Text
+              style={[styles.compactSubtitle, { color: colors.textSecondary }]}
+              numberOfLines={2}
+            >
+              {subtitle}
+            </Text>
           ) : null}
         </View>
       </View>
@@ -132,19 +129,29 @@ export function CompanionReaction({
         />
       </Animated.View>
 
-      <View
-        style={[
-          styles.moodBadge,
-          { backgroundColor: option.badgeBg, marginBottom: 6 },
-        ]}
-      >
-        <Text style={[styles.moodBadgeText, { color: option.accentColor }]}>
-          {chefName} • {MOOD_LABELS[mood]}
-        </Text>
-      </View>
+      {customName ? (
+        <View
+          style={[
+            styles.namePill,
+            { backgroundColor: option.badgeBg },
+          ]}
+        >
+          <Text style={[styles.namePillText, { color: option.accentColor }]}>
+            {customName}
+          </Text>
+        </View>
+      ) : null}
 
-      {title ? <Text style={styles.title}>{title}</Text> : null}
-      {subtitle ? <Text style={styles.subtitle}>{subtitle}</Text> : null}
+      {title ? (
+        <Text style={[styles.title, { color: colors.textPrimary }]}>
+          {title}
+        </Text>
+      ) : null}
+      {subtitle ? (
+        <Text style={[styles.subtitle, { color: colors.textSecondary }]}>
+          {subtitle}
+        </Text>
+      ) : null}
     </View>
   );
 }
@@ -157,64 +164,61 @@ const styles = StyleSheet.create({
   spriteBox: {
     alignItems: "center",
     justifyContent: "center",
-    marginBottom: 6,
+    marginBottom: 8,
   },
-  moodTagRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    marginBottom: 4,
-  },
-  moodBadge: {
+  namePill: {
     paddingHorizontal: 10,
     paddingVertical: 3,
     borderRadius: 999,
+    marginBottom: 6,
   },
-  moodBadgeText: {
-    fontSize: 10.5,
-    fontWeight: "800",
-    letterSpacing: 0.4,
+  namePillText: {
+    fontSize: 11,
+    fontWeight: "700",
+    letterSpacing: 0.3,
+  },
+  nameCaption: {
+    fontSize: 11,
+    fontWeight: "700",
+    marginBottom: 2,
+    letterSpacing: 0.2,
   },
   title: {
     fontSize: 17,
     fontWeight: "800",
-    color: "#504B3A",
     textAlign: "center",
-    marginTop: 2,
   },
   subtitle: {
     fontSize: 13,
-    color: "#646F58",
     textAlign: "center",
     marginTop: 4,
-    lineHeight: 19,
+    lineHeight: 18,
   },
   compactCard: {
     flexDirection: "row",
     alignItems: "center",
-    borderRadius: 22,
+    borderRadius: 20,
     paddingHorizontal: 14,
     paddingVertical: 10,
-    borderWidth: 1.5,
-    marginBottom: 12,
-    elevation: 3,
-    shadowColor: "#504B3A",
-    shadowOffset: { width: 0, height: 3 },
-    shadowOpacity: 0.08,
-    shadowRadius: 8,
+    borderWidth: 1,
+    marginBottom: 14,
+    elevation: 2,
+    shadowColor: "#2D3B26",
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.06,
+    shadowRadius: 6,
   },
   compactTextCol: {
     flex: 1,
     marginLeft: 10,
   },
   compactTitle: {
-    fontSize: 15,
+    fontSize: 14.5,
     fontWeight: "800",
-    color: "#504B3A",
   },
   compactSubtitle: {
-    fontSize: 12.5,
-    color: "#646F58",
+    fontSize: 12,
     marginTop: 2,
-    lineHeight: 17,
+    lineHeight: 16,
   },
 });

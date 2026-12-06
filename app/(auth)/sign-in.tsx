@@ -1,7 +1,6 @@
 import { useState } from "react";
 import {
   ActivityIndicator,
-  Alert,
   KeyboardAvoidingView,
   Platform,
   Pressable,
@@ -61,13 +60,6 @@ export default function SignInScreen() {
     router.replace("/(tabs)");
   }
 
-  function handleSocialLogin(provider: string) {
-    Alert.alert(
-      `${provider} Sign In`,
-      `${provider} OAuth can be enabled in your Supabase Auth provider settings.`
-    );
-  }
-
   return (
     <SystemBackground>
       <KeyboardAvoidingView
@@ -107,10 +99,7 @@ export default function SignInScreen() {
           {/* Heading + Subtitle */}
           <View style={styles.headerSection}>
             <Text style={styles.title}>Log in</Text>
-            <Text style={styles.subtitle}>
-              Sign in to access your Cookbook, Snap AI kitchen, and the Putahe
-              Community.
-            </Text>
+            <Text style={styles.subtitle}>Welcome back to Putahe</Text>
           </View>
 
           {error && (
@@ -215,36 +204,8 @@ export default function SignInScreen() {
             accessibilityLabel="Continue as Guest with 20-recipe preview"
           >
             <Ionicons name="compass-outline" size={17} color="#55903B" />
-            <Text style={styles.guestButtonText}>
-              Continue as Guest (20-recipe preview)
-            </Text>
+            <Text style={styles.guestButtonText}>Continue as Guest</Text>
           </Pressable>
-
-          {/* Divider */}
-          <View style={styles.divider} />
-
-          {/* Social Login Section */}
-          <Text style={styles.socialLabel}>Or Continue With Account</Text>
-          <View style={styles.socialRow}>
-            <Pressable
-              style={styles.socialCircle}
-              onPress={() => handleSocialLogin("Facebook")}
-            >
-              <Ionicons name="logo-facebook" size={22} color="#1877F2" />
-            </Pressable>
-            <Pressable
-              style={styles.socialCircle}
-              onPress={() => handleSocialLogin("Google")}
-            >
-              <Ionicons name="logo-google" size={20} color="#EA4335" />
-            </Pressable>
-            <Pressable
-              style={styles.socialCircle}
-              onPress={() => handleSocialLogin("Apple")}
-            >
-              <Ionicons name="logo-apple" size={22} color="#000000" />
-            </Pressable>
-          </View>
         </View>
       </ScrollView>
     </KeyboardAvoidingView>
@@ -439,38 +400,5 @@ const styles = StyleSheet.create({
     fontSize: 13,
     fontWeight: "700",
     color: "#2D3B26",
-  },
-  divider: {
-    height: 1,
-    backgroundColor: "#E4E8DF",
-    marginVertical: 20,
-  },
-  socialLabel: {
-    fontSize: 12,
-    color: "#7D8570",
-    textAlign: "center",
-    marginBottom: 14,
-    fontWeight: "600",
-  },
-  socialRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "center",
-    gap: 18,
-  },
-  socialCircle: {
-    width: 46,
-    height: 46,
-    borderRadius: 23,
-    backgroundColor: "#FFFFFF",
-    alignItems: "center",
-    justifyContent: "center",
-    borderWidth: 1,
-    borderColor: "#DCE2D5",
-    elevation: 2,
-    shadowColor: "#000000",
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.06,
-    shadowRadius: 4,
   },
 });

@@ -1,5 +1,16 @@
 // ─── Security, Input Validation, Rate Limiting, Moderation & Safe Error Masking
 
+let _networkStatusReporter: ((offline: boolean) => void) | null = null;
+
+/**
+ * Register a callback invoked by `fetchWithTimeout` when network reachability changes.
+ */
+export function setNetworkStatusReporter(
+  reporter: ((offline: boolean) => void) | null
+): void {
+  _networkStatusReporter = reporter;
+}
+
 const RATE_LIMIT_MAP = new Map<string, number[]>();
 
 /**
@@ -134,6 +145,10 @@ export function toSafeErrorMessage(
     raw.startsWith("Password ") ||
     raw.startsWith("Unsupported file") ||
     raw.startsWith("Image file is too large") ||
+    raw.startsWith("AI Vision") ||
+    raw.startsWith("AI analysis") ||
+    raw.startsWith("Unable to analyze") ||
+    raw.startsWith("Too many scans") ||
     raw.startsWith("Account deletion") ||
     raw.includes("contains restricted or unsafe content") ||
     raw.includes("must be at least") ||
@@ -192,10 +207,20 @@ export async function fetchWithTimeout(
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
-    return await fetch(url, {
+    const response = await fetch(url, {
       ...options,
       signal: controller.signal,
     });
+    _networkStatusReporter?.(false);
+    return response;
+  } catch (err) {
+    const isAbort =
+      err instanceof Error &&
+      (err.name === "AbortError" || err.message.toLowerCase().includes("abort"));
+    if (!isAbort) {
+      _networkStatusReporter?.(true);
+    }
+    throw err;
   } finally {
     clearTimeout(timer);
   }

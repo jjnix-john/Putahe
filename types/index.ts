@@ -13,6 +13,8 @@ export interface AuthState {
   session: Session | null;
   user: User | null;
   companion: CookingCompanion | null;
+  /** Per-user unique default companion avatar (used before the user customizes one). */
+  defaultCompanionIconId: string;
   isGuest: boolean;
   loading: boolean;
 }
@@ -20,6 +22,7 @@ export interface AuthState {
 export type AuthAction =
   | { type: "SET_SESSION"; session: Session | null }
   | { type: "SET_COMPANION"; companion: CookingCompanion | null }
+  | { type: "SET_DEFAULT_COMPANION_ICON"; iconId: string }
   | { type: "SET_GUEST"; isGuest: boolean }
   | { type: "SET_LOADING"; loading: boolean };
 
@@ -32,7 +35,7 @@ export interface AuthContextValue extends AuthState {
     email: string,
     password: string,
     username?: string
-  ) => Promise<void>;
+  ) => Promise<{ hasSession: boolean }>;
   signOut: () => Promise<void>;
   deleteAccount: () => Promise<void>;
   saveCompanion: (companion: CookingCompanion) => Promise<void>;
@@ -146,6 +149,11 @@ export interface SnapResult {
   steps: string[];
 }
 
+export interface PantryScanResult {
+  has_ingredients: boolean;
+  ingredients: string[];
+}
+
 // ─── Pantry / Ingredient Matching ─────────────────────────────────────────────
 
 /** A pantry ingredient as it lives in app state (hydrated from SQLite row). */
@@ -191,7 +199,7 @@ export type PantryAction =
   | { type: "ADD_INGREDIENT"; ingredient: PantryIngredient }
   | { type: "REMOVE_INGREDIENT"; id: string }
   | { type: "TOGGLE_INGREDIENT"; id: string }
-  | { type: "SET_MATCH_RESULTS"; results: MatchResults }
+  | { type: "SET_MATCH_RESULTS"; results: MatchResults | null }
   | { type: "SET_LOADING"; loading: boolean }
   | { type: "SET_ERROR"; error: string | null };
 
@@ -240,6 +248,13 @@ export interface ForumReply {
 }
 
 export type ForumNotificationType = "like" | "comment" | "share" | "post";
+
+export interface BlockedUser {
+  blocked_id: string;
+  display_name: string | null;
+  avatar_url: string | null;
+  created_at: string;
+}
 
 export interface ForumNotification {
   id: string;

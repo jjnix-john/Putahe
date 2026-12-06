@@ -14,7 +14,7 @@
 
 ---
 
-## Overviewc
+## Overview
 
 **Putahe** (*Filipino for "dish" or "entree"*) is a cross-platform mobile and web culinary companion built with **Expo (React Native)**, **Expo Router**, **SQLite**, and **Supabase**. It empowers home cooks to discover 660+ curated Filipino and international recipes, reverse-engineer dishes from photos using AI Vision, match recipes against leftover pantry ingredients, and connect with fellow chefs in a moderated real-time community forum—all guided by an interactive **Cooking Companion**.
 
@@ -57,14 +57,14 @@
 - **6 Dynamic Reaction Moods**: Your chosen companion reacts contextually across the app with full-body poses (`happy`, `sad`, `jumping`, `discovering`, `amazed`, `curious`).
 
 ### 5. Personal Cookbook & Offline SQLite Cache (`Cookbook` Tab)
-- **Offline-First Persistence**: Built on `expo-sqlite` (`putahe.db`) with an automatic in-memory fallback for environments without native SQLite binaries.
-- **Bookmark & Manage Dishes**: Save recipes from Discover, Snap, or Pantry for instant offline access.
+- **Offline-First + Cloud Sync**: Built on `expo-sqlite` (`putahe.db`) with `localStorage` persistence on Web and automatic Supabase cloud sync (`user_saved_recipes`, `user_pantry_ingredients`) when signed in.
+- **Bookmark & Manage Dishes**: Save recipes from Discover, Snap, or Pantry for instant offline access and cross-device restoration.
 
 ### 6. Community Forum, Profile & Notifications (`Community` Tab)
-- **3-Module Segmented Experience**:
-  - **Feed**: Browse community threads with real-time updates, **Like** posts (with optimistic counter updates), **Comment** on discussions, **Share** via the native OS share sheet, and **Report** inappropriate content.
-  - **My Profile**: View your Cooking Companion badge, chef stats (*My Posts, Likes Earned, Comments*), edit or delete your own posts in-place, and manage account privacy (**Delete Account & Data**).
-  - **Alerts (Notifications)**: Track unread activity badges and notifications whenever chefs like, comment on, or share your posts.
+- **Social Feed, Profile & Dedicated Notifications**:
+  - **Feed**: Browse paginated community threads with real-time updates, keyword & `#tag` filtering, **Like** posts, **Comment** on discussions, **Share** via the native OS share sheet, **Report** inappropriate content, and **Block** abusive users.
+  - **My Profile**: View your Cooking Companion badge, chef stats (*My Posts, Likes Earned, Comments*), edit or delete your own posts in-place, manage **Blocked Chefs**, and manage account privacy (**Delete Account & Data**).
+  - **Notifications Screen**: Dedicated activity center with unread badges whenever chefs like, comment on, or share your posts.
 
 ---
 
@@ -72,11 +72,13 @@
 
 | Color Name | Hex Code | Usage |
 | :--- | :--- | :--- |
-| **Malachite** | `#57E165` | Primary CTA buttons, active tab pills, liked badges, progress bars |
+| **Forest Green** | `#55903B` | Primary CTA buttons, active tabs, liked badges, progress bars |
+| **Garden Green** | `#7EAF67` | Secondary accents, loaders, active toggles |
+| **Sage** | `#A5C695` | Soft highlights, tracks, subtle accents |
+| **Mist** | `#C8DCBE` | Card borders, dividers, input borders |
+| **Mint** | `#E4F4E1` | Splash background, soft tinted pills & badges |
 | **White** | `#FFFFFF` | Cards, input surfaces, elevated containers |
-| **Dusty Olive (Light)** | `#7D8570` | Secondary labels, placeholders, subtle icons, timestamps |
-| **Dusty Olive** | `#646F58` | Subheadings, category tags, active tab icons, borders |
-| **Dark Khaki** | `#504B3A` | Primary typography, headings, high-contrast button labels |
+| **Deep Olive** | `#2D3B26` | Primary typography and high-contrast headings |
 
 ---
 
@@ -119,25 +121,27 @@ flowchart LR
 ```text
 Putahe/
 ├── app/
-│   ├── _layout.tsx                 # Root layout, splash screen, providers, DB init
+│   ├── _layout.tsx                 # Root layout, ErrorBoundary, OfflineBanner, splash, providers, DB init
 │   ├── (auth)/
 │   │   ├── _layout.tsx             # Auth stack navigator
-│   │   ├── sign-in.tsx             # Login screen with rate-limited auth
+│   │   ├── sign-in.tsx             # Login screen with rate-limited auth & guest preview
 │   │   ├── sign-up.tsx             # Registration with explicit privacy consent
-│   │   ├── forgot-password.tsx     # Password reset flow
+│   │   ├── forgot-password.tsx     # Password reset request flow
+│   │   ├── reset-password.tsx      # Recovery-verified password update screen
 │   │   └── companion-setup.tsx     # Cooking Companion avatar & name selector
 │   ├── (tabs)/
 │   │   ├── _layout.tsx             # 5-tab bottom navigator (Discover, Snap, Pantry, Cookbook, Community)
-│   │   ├── index.tsx               # Discover tab (search, featured carousel, categories)
+│   │   ├── index.tsx               # Discover tab (search, featured carousel, categories, 20-recipe guest cap)
 │   │   ├── snap.tsx                # AI Dish Snap & reverse-engineering screen
 │   │   ├── pantry.tsx              # Pantry manager & "What Can I Cook?" matcher
-│   │   ├── cookbook.tsx            # Saved recipes collection
-│   │   └── forum.tsx               # Community Feed, My Profile & Notifications modules
+│   │   ├── cookbook.tsx            # Saved recipes collection (SQLite + Supabase sync)
+│   │   └── forum.tsx               # Community Feed (search, tag filter, pagination) & My Profile
 │   ├── recipe/
 │   │   └── [id].tsx                # Full recipe detail & missing-ingredient highlights
 │   └── forum/
-│       ├── [id].tsx                # Thread detail, likes, shares, comments & reporting
-│       └── new.tsx                 # New discussion thread form with moderation checks
+│       ├── [id].tsx                # Thread detail, likes, shares, comments, report & block
+│       ├── new.tsx                 # New discussion thread form with moderation checks
+│       └── notifications.tsx       # Dedicated live forum notifications screen
 ├── assets/
 │   ├── logo.png                    # Putahe brand logo
 │   ├── system-bg.png               # System-wide wave background
@@ -145,39 +149,48 @@ Putahe/
 │   ├── companions/                 # 30 full-body companion reaction sprites (5 chefs x 6 moods)
 │   └── screenshots/                # Live running app screenshots
 ├── components/
+│   ├── BlockedUsersModal.tsx       # Manage & unblock blocked chefs from Profile
 │   ├── CompanionReaction.tsx       # Dynamic companion mood banner component
+│   ├── EditPostModal.tsx           # Reusable modal for editing own forum posts
+│   ├── OfflineBanner.tsx           # Connectivity status banner
 │   ├── PantryItem.tsx              # Pantry ingredient row with toggle & delete
 │   ├── RecipeCard.tsx              # Dish card with rating, time, and save toggle
-│   ├── ReplyCard.tsx               # Forum comment card with delete & report actions
+│   ├── ReplyCard.tsx               # Forum comment card with delete, report & block actions
 │   ├── SplashLoading.tsx           # Animated splash screen
 │   ├── SystemBackground.tsx        # Reusable background wrapper
-│   └── ThreadCard.tsx              # Forum post card with Like, Comment, Share, Edit, Delete, Report
-├── hooks/
-│   └── useDatabase.ts              # Typed SQLite CRUD hook
+│   └── ThreadCard.tsx              # Forum post card with Like, Comment, Share, Edit, Delete, Report, Block
 ├── lib/
 │   ├── companions.ts               # Companion metadata, accents, and sprite mappings
-│   ├── database.ts                 # SQLite initializer with automatic in-memory fallback
-│   ├── forum.ts                    # Supabase forum, likes, shares, notifications & reporting client
+│   ├── database.ts                 # SQLite initializer with Web localStorage / in-memory fallback
+│   ├── format.ts                   # Relative timestamps, avatar fallback & chef name helpers
+│   ├── forum.ts                    # Supabase forum, likes, shares, notifications, blocking & reporting
 │   ├── matcher.ts                  # Fuzzy pantry-to-recipe ingredient matching engine
 │   ├── mealdb.ts                   # Multi-source recipe aggregator & deduplicator
+│   ├── network.ts                  # Lightweight online/offline state tracker
 │   ├── security.ts                 # Rate limiting, input sanitization, moderation & safe errors
-│   ├── snap.ts                     # Image compression, upload validation & Edge Function client
+│   ├── snap.ts                     # Image compression, thumbnail generation & Edge Function client
 │   └── supabase.ts                 # Supabase client with chunked LargeSecureStore adapter
 ├── stores/
 │   ├── AuthContext.tsx             # Auth session, companion profile & account deletion context
-│   ├── PantryContext.tsx           # Pantry state & multi-source recipe matching context
-│   └── RecipeContext.tsx           # Recipe catalog, search, category & cookbook context
+│   ├── PantryContext.tsx           # Pantry state, cloud sync & multi-source recipe matching context
+│   └── RecipeContext.tsx           # Recipe catalog, search, category & cloud-synced cookbook context
 ├── supabase/
 │   ├── functions/
+│   │   ├── delete-account/
+│   │   │   └── index.ts            # Deno Edge Function for permanent Admin API account deletion
 │   │   └── identify-dish/
-│   │       └── index.ts            # Deno Edge Function for AI dish identification
+│   │       └── index.ts            # Deno Edge Function for AI dish identification (Gemini + OpenRouter)
 │   └── migrations/
 │       ├── 001_forum.sql           # Core profiles, forum_posts, forum_replies & RLS
-│       ├── 002_forum_social.sql    # forum_post_likes, forum_notifications & Realtime RLS
-│       └── 003_security_moderation.sql # Input length constraints, forum_reports & delete_own_account()
+│       ├── 002_forum_social.sql    # forum_likes, forum_notifications & Realtime RLS
+│       ├── 003_security_moderation.sql # Input length constraints, forum_reports & delete_own_account()
+│       ├── 004_security_hardening.sql  # Auth-only reads, notification triggers, rate limits & indexes
+│       └── 005_user_data_and_blocking.sql # Cloud cookbook/pantry sync, blocked users & share RPC
+├── __tests__/                      # Unit tests (matcher, security, format)
 ├── types/
 │   └── index.ts                    # Shared TypeScript interfaces
 ├── app.json                        # Expo configuration & EAS project metadata
+├── eas.json                        # EAS Build & Update profiles
 ├── package.json                    # Dependencies & scripts
 ├── tailwind.config.js              # NativeWind brand color tokens
 └── tsconfig.json                   # Strict TypeScript configuration
@@ -221,10 +234,14 @@ EXPO_PUBLIC_SUPABASE_ANON_KEY=your-supabase-anon-key
    - [`supabase/migrations/001_forum.sql`](./supabase/migrations/001_forum.sql)
    - [`supabase/migrations/002_forum_social.sql`](./supabase/migrations/002_forum_social.sql)
    - [`supabase/migrations/003_security_moderation.sql`](./supabase/migrations/003_security_moderation.sql)
-2. **Deploy the AI Vision Edge Function** (optional, required for live `Snap` dish reverse-engineering):
+   - [`supabase/migrations/004_security_hardening.sql`](./supabase/migrations/004_security_hardening.sql)
+   - [`supabase/migrations/005_user_data_and_blocking.sql`](./supabase/migrations/005_user_data_and_blocking.sql)
+2. **Deploy the Edge Functions** (for live `Snap` dish reverse-engineering & Admin API account deletion):
    ```bash
+   npx supabase secrets set GEMINI_API_KEY=your_gemini_api_key
    npx supabase secrets set OPENROUTER_API_KEY=your_openrouter_api_key
    npx supabase functions deploy identify-dish
+   npx supabase functions deploy delete-account
    ```
 
 ---
@@ -253,6 +270,9 @@ npx expo lint
 
 # Run TypeScript typechecking
 npx tsc --noEmit
+
+# Run unit tests
+npm test
 ```
 
 ---

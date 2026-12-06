@@ -1,7 +1,7 @@
 import { memo } from "react";
 import { Image, Pressable, StyleSheet, Text, View } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
-import { THEME } from "@/constants/theme";
+import { useTheme } from "@/stores/ThemeContext";
 import { getCompanionOption } from "@/lib/companions";
 import { formatRelativeTime, getFallbackAvatarId } from "@/lib/format";
 import type { ForumPost } from "@/types/index";
@@ -16,6 +16,8 @@ interface ThreadCardProps {
   onEdit?: () => void;
   onDelete?: () => void;
   onReport?: () => void;
+  onBlock?: () => void;
+  onPressTag?: (tag: string) => void;
 }
 
 export const ThreadCard = memo(function ThreadCard({
@@ -28,7 +30,10 @@ export const ThreadCard = memo(function ThreadCard({
   onEdit,
   onDelete,
   onReport,
+  onBlock,
+  onPressTag,
 }: ThreadCardProps) {
+  const { colors } = useTheme();
   const authorName =
     post.profiles?.display_name ?? `Chef ${post.author_id.slice(0, 6)}`;
   const avatarId =
@@ -41,7 +46,15 @@ export const ThreadCard = memo(function ThreadCard({
   const hasEngagement = likeCount > 0 || replyCount > 0;
 
   return (
-    <View style={styles.card}>
+    <View
+      style={[
+        styles.card,
+        {
+          backgroundColor: colors.surface,
+          borderColor: colors.border,
+        },
+      ]}
+    >
       {/* Facebook-style Post Header */}
       <View style={styles.headerRow}>
         <Pressable onPress={onPress} style={styles.authorLeft}>
@@ -62,21 +75,34 @@ export const ThreadCard = memo(function ThreadCard({
           </View>
           <View style={styles.authorMetaCol}>
             <View style={styles.nameRow}>
-              <Text style={styles.authorName} numberOfLines={1}>
+              <Text
+                style={[styles.authorName, { color: colors.textPrimary }]}
+                numberOfLines={1}
+              >
                 {authorName}
               </Text>
               {isOwn && (
-                <View style={styles.youBadge}>
-                  <Text style={styles.youBadgeText}>You</Text>
+                <View
+                  style={[
+                    styles.youBadge,
+                    {
+                      backgroundColor: colors.brandSoftBg,
+                      borderColor: colors.brandLight,
+                    },
+                  ]}
+                >
+                  <Text style={[styles.youBadgeText, { color: colors.brand }]}>
+                    You
+                  </Text>
                 </View>
               )}
             </View>
             <View style={styles.timeMetaRow}>
-              <Text style={styles.timeText}>
+              <Text style={[styles.timeText, { color: colors.textSecondary }]}>
                 {formatRelativeTime(post.created_at)}
                 {post.updated_at ? " · Edited" : ""} ·{" "}
               </Text>
-              <Ionicons name="earth" size={12} color="#7D8570" />
+              <Ionicons name="earth" size={12} color={colors.textMuted} />
             </View>
           </View>
         </Pressable>
@@ -88,43 +114,91 @@ export const ThreadCard = memo(function ThreadCard({
               <Pressable
                 onPress={onEdit}
                 hitSlop={8}
-                style={styles.subtleIconBtn}
+                style={[
+                  styles.subtleIconBtn,
+                  { backgroundColor: colors.surfaceSoft },
+                ]}
                 accessibilityRole="button"
                 accessibilityLabel="Edit post"
               >
-                <Ionicons name="create-outline" size={17} color="#646F58" />
+                <Ionicons
+                  name="create-outline"
+                  size={17}
+                  color={colors.textSecondary}
+                />
               </Pressable>
             )}
             {onDelete && (
               <Pressable
                 onPress={onDelete}
                 hitSlop={8}
-                style={styles.subtleIconBtn}
+                style={[
+                  styles.subtleIconBtn,
+                  { backgroundColor: colors.surfaceSoft },
+                ]}
                 accessibilityRole="button"
                 accessibilityLabel="Delete post"
               >
-                <Ionicons name="trash-outline" size={17} color="#B91C1C" />
+                <Ionicons
+                  name="trash-outline"
+                  size={17}
+                  color={colors.danger}
+                />
               </Pressable>
             )}
           </View>
-        ) : !isOwn && onReport ? (
-          <Pressable
-            onPress={onReport}
-            hitSlop={8}
-            style={styles.subtleIconBtn}
-            accessibilityRole="button"
-            accessibilityLabel="Report post"
-          >
-            <Ionicons name="flag-outline" size={16} color={THEME.colors.textSecondary} />
-          </Pressable>
+        ) : !isOwn && (onReport || onBlock) ? (
+          <View style={styles.ownerActions}>
+            {onReport && (
+              <Pressable
+                onPress={onReport}
+                hitSlop={8}
+                style={[
+                  styles.subtleIconBtn,
+                  { backgroundColor: colors.surfaceSoft },
+                ]}
+                accessibilityRole="button"
+                accessibilityLabel="Report post"
+              >
+                <Ionicons
+                  name="flag-outline"
+                  size={16}
+                  color={colors.textSecondary}
+                />
+              </Pressable>
+            )}
+            {onBlock && (
+              <Pressable
+                onPress={onBlock}
+                hitSlop={8}
+                style={[
+                  styles.subtleIconBtn,
+                  { backgroundColor: colors.surfaceSoft },
+                ]}
+                accessibilityRole="button"
+                accessibilityLabel="Block author"
+              >
+                <Ionicons
+                  name="ban-outline"
+                  size={16}
+                  color={colors.textSecondary}
+                />
+              </Pressable>
+            )}
+          </View>
         ) : null}
       </View>
 
       {/* Post Content Body */}
       <Pressable onPress={onPress} style={styles.contentWrap}>
-        <Text style={styles.title}>{post.title}</Text>
+        <Text style={[styles.title, { color: colors.textPrimary }]}>
+          {post.title}
+        </Text>
         {post.body ? (
-          <Text style={styles.bodyText} numberOfLines={5}>
+          <Text
+            style={[styles.bodyText, { color: colors.textPrimary }]}
+            numberOfLines={5}
+          >
             {post.body}
           </Text>
         ) : null}
@@ -132,10 +206,30 @@ export const ThreadCard = memo(function ThreadCard({
         {/* Recipe Hashtag / Topic Strip */}
         {post.recipe_tag ? (
           <View style={styles.tagRow}>
-            <View style={styles.tagChip}>
-              <Ionicons name="restaurant-outline" size={12} color={THEME.colors.brandDark} />
-              <Text style={styles.tagText}>#{post.recipe_tag}</Text>
-            </View>
+            <Pressable
+              onPress={
+                onPressTag ? () => onPressTag(post.recipe_tag!) : undefined
+              }
+              disabled={!onPressTag}
+              style={[
+                styles.tagChip,
+                {
+                  backgroundColor: colors.brandSoftBg,
+                  borderColor: colors.border,
+                },
+              ]}
+              accessibilityRole={onPressTag ? "button" : undefined}
+              accessibilityLabel={`Filter by ${post.recipe_tag}`}
+            >
+              <Ionicons
+                name="restaurant-outline"
+                size={12}
+                color={colors.brand}
+              />
+              <Text style={[styles.tagText, { color: colors.brand }]}>
+                #{post.recipe_tag}
+              </Text>
+            </Pressable>
           </View>
         ) : null}
       </Pressable>
@@ -146,10 +240,24 @@ export const ThreadCard = memo(function ThreadCard({
           <View style={styles.reactionsSummary}>
             {likeCount > 0 && (
               <>
-                <View style={styles.reactionBubble}>
-                  <Ionicons name="thumbs-up" size={10} color="#FFFFFF" />
+                <View
+                  style={[
+                    styles.reactionBubble,
+                    { backgroundColor: colors.brand },
+                  ]}
+                >
+                  <Ionicons
+                    name="thumbs-up"
+                    size={10}
+                    color={colors.brandTextOnBrand}
+                  />
                 </View>
-                <Text style={styles.engagementText}>
+                <Text
+                  style={[
+                    styles.engagementText,
+                    { color: colors.textSecondary },
+                  ]}
+                >
                   {liked && likeCount > 1
                     ? `You and ${likeCount - 1} ${likeCount - 1 === 1 ? "other" : "others"}`
                     : liked
@@ -161,7 +269,9 @@ export const ThreadCard = memo(function ThreadCard({
           </View>
 
           {replyCount > 0 && (
-            <Text style={styles.engagementText}>
+            <Text
+              style={[styles.engagementText, { color: colors.textSecondary }]}
+            >
               {replyCount} {replyCount === 1 ? "comment" : "comments"}
             </Text>
           )}
@@ -169,7 +279,7 @@ export const ThreadCard = memo(function ThreadCard({
       )}
 
       {/* Hairline Divider */}
-      <View style={styles.divider} />
+      <View style={[styles.divider, { backgroundColor: colors.borderSubtle }]} />
 
       {/* Facebook-style Flat 3-Column Action Footer: Like | Comment | Share */}
       <View style={styles.actionBar}>
@@ -181,9 +291,15 @@ export const ThreadCard = memo(function ThreadCard({
           <Ionicons
             name={liked ? "thumbs-up" : "thumbs-up-outline"}
             size={19}
-            color={liked ? THEME.colors.brand : THEME.colors.textMuted}
+            color={liked ? colors.brand : colors.textMuted}
           />
-          <Text style={[styles.actionText, liked && styles.actionTextLiked]}>
+          <Text
+            style={[
+              styles.actionText,
+              { color: liked ? colors.brand : colors.textSecondary },
+              liked && styles.actionTextLiked,
+            ]}
+          >
             Like
           </Text>
         </Pressable>
@@ -193,8 +309,14 @@ export const ThreadCard = memo(function ThreadCard({
           hitSlop={4}
           style={styles.actionBtn}
         >
-          <Ionicons name="chatbubble-outline" size={18} color="#646F58" />
-          <Text style={styles.actionText}>Comment</Text>
+          <Ionicons
+            name="chatbubble-outline"
+            size={18}
+            color={colors.textSecondary}
+          />
+          <Text style={[styles.actionText, { color: colors.textSecondary }]}>
+            Comment
+          </Text>
         </Pressable>
 
         <Pressable
@@ -202,8 +324,14 @@ export const ThreadCard = memo(function ThreadCard({
           hitSlop={4}
           style={styles.actionBtn}
         >
-          <Ionicons name="arrow-redo-outline" size={19} color="#646F58" />
-          <Text style={styles.actionText}>Share</Text>
+          <Ionicons
+            name="arrow-redo-outline"
+            size={19}
+            color={colors.textSecondary}
+          />
+          <Text style={[styles.actionText, { color: colors.textSecondary }]}>
+            Share
+          </Text>
         </Pressable>
       </View>
     </View>
@@ -268,9 +396,7 @@ const styles = StyleSheet.create({
     flexShrink: 1,
   },
   youBadge: {
-    backgroundColor: THEME.colors.brandSoftBg,
     borderWidth: 1,
-    borderColor: THEME.colors.brandLight,
     paddingHorizontal: 7,
     paddingVertical: 1,
     borderRadius: 999,
@@ -278,7 +404,6 @@ const styles = StyleSheet.create({
   youBadgeText: {
     fontSize: 10,
     fontWeight: "800",
-    color: THEME.colors.brand,
   },
   timeMetaRow: {
     flexDirection: "row",
@@ -287,7 +412,6 @@ const styles = StyleSheet.create({
   },
   timeText: {
     fontSize: 12,
-    color: THEME.colors.textSecondary,
     fontWeight: "500",
   },
   ownerActions: {
@@ -301,7 +425,6 @@ const styles = StyleSheet.create({
     borderRadius: 17,
     alignItems: "center",
     justifyContent: "center",
-    backgroundColor: "#F6F8F4",
   },
   contentWrap: {
     paddingHorizontal: 14,
@@ -311,12 +434,10 @@ const styles = StyleSheet.create({
   title: {
     fontSize: 16,
     fontWeight: "800",
-    color: "#504B3A",
     lineHeight: 22,
   },
   bodyText: {
     fontSize: 14.5,
-    color: "#504B3A",
     lineHeight: 21,
     marginTop: 5,
   },
@@ -329,8 +450,6 @@ const styles = StyleSheet.create({
   tagChip: {
     flexDirection: "row",
     alignItems: "center",
-    backgroundColor: THEME.colors.brandSoftBg,
-    borderColor: THEME.colors.border,
     borderWidth: 1,
     borderRadius: 999,
     paddingHorizontal: 10,
@@ -340,7 +459,6 @@ const styles = StyleSheet.create({
   tagText: {
     fontSize: 12,
     fontWeight: "700",
-    color: THEME.colors.brandDark,
   },
   engagementRow: {
     flexDirection: "row",
@@ -358,18 +476,15 @@ const styles = StyleSheet.create({
     width: 20,
     height: 20,
     borderRadius: 10,
-    backgroundColor: THEME.colors.brand,
     alignItems: "center",
     justifyContent: "center",
   },
   engagementText: {
     fontSize: 12.5,
-    color: THEME.colors.textSecondary,
     fontWeight: "600",
   },
   divider: {
     height: 1,
-    backgroundColor: "#EDF1EA",
     marginHorizontal: 14,
   },
   actionBar: {
@@ -390,10 +505,8 @@ const styles = StyleSheet.create({
   actionText: {
     fontSize: 13,
     fontWeight: "700",
-    color: "#646F58",
   },
   actionTextLiked: {
-    color: THEME.colors.brand,
     fontWeight: "800",
   },
 });

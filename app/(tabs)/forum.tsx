@@ -8,45 +8,61 @@ import {
   RefreshControl,
   StyleSheet,
   Text,
+  TextInput,
   View,
 } from "react-native";
 import { router, Tabs, useFocusEffect } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
 import { useAuth } from "@/stores/AuthContext";
+import { useTheme } from "@/stores/ThemeContext";
 import {
+  blockUser,
   deletePost,
+  getBlockedUsers,
   getNotifications,
   getThreads,
   reportForumContent,
   shareForumPost,
   togglePostLike,
+  unblockUser,
   updatePost,
 } from "@/lib/forum";
 import { formatChefName } from "@/lib/format";
 import { toSafeErrorMessage } from "@/lib/security";
 import { supabase } from "@/lib/supabase";
 import { getCompanionOption } from "@/lib/companions";
+import { AppearanceCard } from "@/components/AppearanceCard";
+import { BlockedUsersModal } from "@/components/BlockedUsersModal";
 import { EditPostModal } from "@/components/EditPostModal";
 import { ThreadCard } from "@/components/ThreadCard";
 import { CompanionReaction } from "@/components/CompanionReaction";
 import { SystemBackground } from "@/components/SystemBackground";
-import type { ForumNotification, ForumPost } from "@/types/index";
+import type { BlockedUser, ForumNotification, ForumPost } from "@/types/index";
 import type { RealtimeChannel } from "@supabase/supabase-js";
 
+const PAGE_SIZE = 30;
 type ForumSectionTab = "feed" | "profile";
 
 export default function ForumScreen() {
   const {
     session,
     companion,
+    defaultCompanionIconId,
     loading: authLoading,
     signOut,
     deleteAccount,
   } = useAuth();
+  const { colors } = useTheme();
   const [activeTab, setActiveTab] = useState<ForumSectionTab>("feed");
   const [threads, setThreads] = useState<ForumPost[]>([]);
   const [notifications, setNotifications] = useState<ForumNotification[]>([]);
+  const [blockedUsers, setBlockedUsers] = useState<BlockedUser[]>([]);
+  const [showBlockedModal, setShowBlockedModal] = useState(false);
+  const [feedSearch, setFeedSearch] = useState("");
+  const [activeTagFilter, setActiveTagFilter] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [hasMore, setHasMore] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [signingOut, setSigningOut] = useState(false);
@@ -64,7 +80,9 @@ export default function ForumScreen() {
   const [savingEdit, setSavingEdit] = useState(false);
 
   const userId = session?.user.id;
-  const companionOpt = getCompanionOption(companion?.iconId);
+  const companionOpt = getCompanionOption(
+    companion?.iconId ?? defaultCompanionIconId
+  );
   const displayName =
     companion?.name ||
     (session?.user.user_metadata?.display_name as string | undefined) ||
@@ -77,8 +95,13 @@ export default function ForumScreen() {
       if (!silent) setLoading(true);
       setError(null);
       try {
-        const fetchedThreads = await getThreads(userId);
+        const [fetchedThreads, fetchedBlocked] = await Promise.all([
+          getThreads(userId, { limit: PAGE_SIZE, offset: 0 }),
+          getBlockedUsers(userId),
+        ]);
         setThreads(fetchedThreads);
+        setBlockedUsers(fetchedBlocked);
+        setHasMore(fetchedThreads.length >= PAGE_SIZE);
         const ownPosts = fetchedThreads.filter((p) => p.author_id === userId);
         const fetchedNotifs = await getNotifications(userId, ownPosts);
         setNotifications(fetchedNotifs);
@@ -91,6 +114,30 @@ export default function ForumScreen() {
     },
     [userId]
   );
+
+  const handleLoadMore = useCallback(async () => {
+    if (!userId || loadingMore || !hasMore || loading) return;
+    setLoadingMore(true);
+    try {
+      const nextPage = await getThreads(userId, {
+        limit: PAGE_SIZE,
+        offset: threads.length,
+      });
+      if (nextPage.length < PAGE_SIZE) {
+        setHasMore(false);
+      }
+      if (nextPage.length > 0) {
+        setThreads((prev) => {
+          const seen = new Set(prev.map((p) => p.id));
+          return [...prev, ...nextPage.filter((p) => !seen.has(p.id))];
+        });
+      }
+    } catch {
+      // non-fatal pagination error
+    } finally {
+      setLoadingMore(false);
+    }
+  }, [userId, loadingMore, hasMore, loading, threads.length]);
 
   useFocusEffect(
     useCallback(() => {
@@ -133,7 +180,12 @@ export default function ForumScreen() {
       )
       .on(
         "postgres_changes",
-        { event: "*", schema: "public", table: "forum_notifications" },
+        {
+          event: "*",
+          schema: "public",
+          table: "forum_notifications",
+          filter: `recipient_id=eq.${userId}`,
+        },
         scheduleRealtimeRefresh
       )
       .subscribe();
@@ -153,6 +205,32 @@ export default function ForumScreen() {
   }, [session, userId, loadAllForumData]);
 
   // ─── Derived Lists & Stats ──────────────────────────────────────────────────
+
+  const blockedIdSet = useMemo(
+    () => new Set(blockedUsers.map((u) => u.blocked_id)),
+    [blockedUsers]
+  );
+
+  const visibleThreads = useMemo(() => {
+    const q = feedSearch.trim().toLowerCase();
+    const tagLower = activeTagFilter?.toLowerCase() ?? null;
+    return threads.filter((t) => {
+      if (blockedIdSet.has(t.author_id)) return false;
+      if (tagLower && (t.recipe_tag ?? "").toLowerCase() !== tagLower) {
+        return false;
+      }
+      if (q) {
+        const titleHit = t.title.toLowerCase().includes(q);
+        const bodyHit = t.body.toLowerCase().includes(q);
+        const tagHit = (t.recipe_tag ?? "").toLowerCase().includes(q);
+        const authorHit = (t.profiles?.display_name ?? "")
+          .toLowerCase()
+          .includes(q);
+        if (!titleHit && !bodyHit && !tagHit && !authorHit) return false;
+      }
+      return true;
+    });
+  }, [threads, blockedIdSet, feedSearch, activeTagFilter]);
 
   const myPosts = useMemo(
     () => threads.filter((t) => t.author_id === userId),
@@ -178,11 +256,6 @@ export default function ForumScreen() {
     [notifications]
   );
 
-  const latestUnread = useMemo(
-    () => notifications.find((n) => !n.is_read) ?? null,
-    [notifications]
-  );
-
   // ─── Social & Management Handlers ───────────────────────────────────────────
 
   async function handleToggleLike(post: ForumPost) {
@@ -201,8 +274,6 @@ export default function ForumScreen() {
             : item
         )
       );
-      const updatedNotifs = await getNotifications(userId, myPosts);
-      setNotifications(updatedNotifs);
     } catch (e: unknown) {
       Alert.alert(
         "Notice",
@@ -216,12 +287,59 @@ export default function ForumScreen() {
   async function handleShare(post: ForumPost) {
     try {
       await shareForumPost(post, userId, displayName);
-      if (userId) {
-        const updatedNotifs = await getNotifications(userId, myPosts);
-        setNotifications(updatedNotifs);
-      }
     } catch {
       // Share cancelled or unavailable
+    }
+  }
+
+  function handleBlockAuthor(post: ForumPost) {
+    const targetName =
+      post.profiles?.display_name ?? `Chef ${post.author_id.slice(0, 6)}`;
+    Alert.alert(
+      "Block Chef",
+      `Block ${targetName}? You will no longer see their posts or comments. You can unblock them anytime from My Profile.`,
+      [
+        { text: "Cancel", style: "cancel" },
+        {
+          text: "Block",
+          style: "destructive",
+          onPress: async () => {
+            try {
+              await blockUser({
+                blockedId: post.author_id,
+                displayName: post.profiles?.display_name ?? null,
+                avatarUrl: post.profiles?.avatar_url ?? null,
+              });
+              setBlockedUsers((prev) => [
+                {
+                  blocked_id: post.author_id,
+                  display_name: post.profiles?.display_name ?? null,
+                  avatar_url: post.profiles?.avatar_url ?? null,
+                  created_at: new Date().toISOString(),
+                },
+                ...prev.filter((u) => u.blocked_id !== post.author_id),
+              ]);
+            } catch (e: unknown) {
+              Alert.alert(
+                "Notice",
+                toSafeErrorMessage(e, "Could not block this user right now.")
+              );
+            }
+          },
+        },
+      ]
+    );
+  }
+
+  async function handleUnblockUser(blockedId: string) {
+    try {
+      await unblockUser(blockedId);
+      setBlockedUsers((prev) => prev.filter((u) => u.blocked_id !== blockedId));
+    } catch (e: unknown) {
+      Alert.alert(
+        "Notice",
+        toSafeErrorMessage(e, "Could not unblock this user right now.")
+      );
     }
   }
 
@@ -393,9 +511,8 @@ export default function ForumScreen() {
             <View style={styles.stateCard}>
               <CompanionReaction
                 mood="curious"
-                size={120}
-                title="Join the Putahe Community"
-                subtitle="Sign in or create a free account to share recipes, swap kitchen tips, like posts, and unlock the full recipe library."
+                size={105}
+                title="Join the Community"
               />
               <View style={styles.guestCtaCol}>
                 <Pressable
@@ -408,7 +525,7 @@ export default function ForumScreen() {
                   style={styles.guestSignUpBtn}
                   onPress={() => router.push("/(auth)/sign-up")}
                 >
-                  <Text style={styles.guestSignUpText}>Create Free Account</Text>
+                  <Text style={styles.guestSignUpText}>Create Account</Text>
                 </Pressable>
               </View>
             </View>
@@ -540,7 +657,7 @@ export default function ForumScreen() {
                 </View>
               ) : (
                 <FlatList
-                  data={threads}
+                  data={visibleThreads}
                   keyExtractor={(item) => item.id}
                   contentContainerStyle={styles.feedPadding}
                   showsVerticalScrollIndicator={false}
@@ -557,50 +674,55 @@ export default function ForumScreen() {
                   }
                   ListHeaderComponent={
                     <View>
-                      {/* Separate Live Forum Notification Strip (when unread > 0) */}
-                      {unreadCount > 0 && latestUnread && (
-                        <Pressable
-                          onPress={() => router.push("/forum/notifications")}
-                          style={styles.notifAlertStrip}
-                        >
-                          <View style={styles.notifAlertIcon}>
+                      {/* Feed Search & Tag Filter Bar */}
+                      <View style={styles.searchBarRow}>
+                        <Ionicons
+                          name="search-outline"
+                          size={16}
+                          color="#646F58"
+                        />
+                        <TextInput
+                          style={styles.searchInput}
+                          placeholder="Search posts, dishes, or tags…"
+                          placeholderTextColor="#7D8570"
+                          value={feedSearch}
+                          onChangeText={setFeedSearch}
+                          returnKeyType="search"
+                        />
+                        {feedSearch.length > 0 && (
+                          <Pressable
+                            onPress={() => setFeedSearch("")}
+                            hitSlop={8}
+                            accessibilityRole="button"
+                            accessibilityLabel="Clear search"
+                          >
                             <Ionicons
-                              name="notifications"
-                              size={16}
-                              color="#FFFFFF"
+                              name="close-circle"
+                              size={17}
+                              color="#7D8570"
                             />
-                          </View>
-                          <View style={styles.notifAlertTextCol}>
-                            <Text
-                              style={styles.notifAlertTitle}
-                              numberOfLines={1}
-                            >
-                              {unreadCount} new forum{" "}
-                              {unreadCount === 1
-                                ? "notification"
-                                : "notifications"}
+                          </Pressable>
+                        )}
+                      </View>
+
+                      {activeTagFilter && (
+                        <View style={styles.activeFilterRow}>
+                          <View style={styles.activeFilterPill}>
+                            <Text style={styles.activeFilterText}>
+                              Tag: #{activeTagFilter}
                             </Text>
-                            <Text
-                              style={styles.notifAlertSub}
-                              numberOfLines={1}
+                            <Pressable
+                              onPress={() => setActiveTagFilter(null)}
+                              hitSlop={8}
                             >
-                              {latestUnread.actor_name}{" "}
-                              {latestUnread.type === "like"
-                                ? "liked"
-                                : latestUnread.type === "comment"
-                                  ? "commented on"
-                                  : latestUnread.type === "share"
-                                    ? "shared"
-                                    : "posted"}{" "}
-                              &ldquo;{latestUnread.post_title}&rdquo;
-                            </Text>
+                              <Ionicons
+                                name="close-circle"
+                                size={15}
+                                color={colors.brand}
+                              />
+                            </Pressable>
                           </View>
-                          <Ionicons
-                            name="chevron-forward"
-                            size={18}
-                            color="#504B3A"
-                          />
-                        </Pressable>
+                        </View>
                       )}
 
                       {/* Facebook-style "What's on your stove?" Composer Card */}
@@ -692,9 +814,8 @@ export default function ForumScreen() {
                     <View style={styles.stateCard}>
                       <CompanionReaction
                         mood="curious"
-                        size={115}
-                        title="No posts in the feed yet"
-                        subtitle="Be the first chef to share a recipe tip, dish story, or kitchen question!"
+                        size={100}
+                        title="No posts yet"
                       />
                     </View>
                   }
@@ -731,8 +852,31 @@ export default function ForumScreen() {
                           ? () => handleReportPost(item)
                           : undefined
                       }
+                      onBlock={
+                        item.author_id !== userId
+                          ? () => handleBlockAuthor(item)
+                          : undefined
+                      }
+                      onPressTag={(tag) => setActiveTagFilter(tag)}
                     />
                   )}
+                  ListFooterComponent={
+                    hasMore && visibleThreads.length > 0 ? (
+                      <Pressable
+                        onPress={handleLoadMore}
+                        disabled={loadingMore}
+                        style={styles.loadMoreBtn}
+                      >
+                        {loadingMore ? (
+                          <ActivityIndicator size="small" color="#55903B" />
+                        ) : (
+                          <Text style={styles.loadMoreText}>
+                            Load More Posts
+                          </Text>
+                        )}
+                      </Pressable>
+                    ) : undefined
+                  }
                 />
               )}
             </View>
@@ -850,9 +994,6 @@ export default function ForumScreen() {
                       <Text style={styles.profileName}>
                         {formatChefName(displayName)}
                       </Text>
-                      <Text style={styles.profileBio}>
-                        {companionOpt.defaultTitle} · {companionOpt.specialty}
-                      </Text>
 
                       {/* Profile Stats Strip */}
                       <View style={styles.statsRow}>
@@ -878,16 +1019,32 @@ export default function ForumScreen() {
                         </View>
                       </View>
 
+                      {/* Theme & UI Layout Changer Module */}
+                      <AppearanceCard />
+
+                      {/* Blocked Chefs Safety Control */}
+                      <View style={styles.blockedSection}>
+                        <Text style={styles.privacyTitle}>
+                          Blocked Chefs ({blockedUsers.length})
+                        </Text>
+                        <Pressable
+                          onPress={() => setShowBlockedModal(true)}
+                          style={styles.manageBlockedBtn}
+                        >
+                          <Ionicons
+                            name="ban-outline"
+                            size={14}
+                            color="#2D3B26"
+                          />
+                          <Text style={styles.manageBlockedBtnText}>
+                            Manage
+                          </Text>
+                        </Pressable>
+                      </View>
+
                       {/* Privacy & Account Data Deletion Controls */}
                       <View style={styles.privacySection}>
-                        <View style={styles.privacyTextCol}>
-                          <Text style={styles.privacyTitle}>
-                            Privacy & Data Control
-                          </Text>
-                          <Text style={styles.privacySubtitle}>
-                            Permanently delete your account, posts, and data.
-                          </Text>
-                        </View>
+                        <Text style={styles.privacyTitle}>Delete Account</Text>
                         <Pressable
                           onPress={handleConfirmDeleteAccount}
                           disabled={deletingAccount}
@@ -913,9 +1070,8 @@ export default function ForumScreen() {
                 <View style={styles.stateCard}>
                   <CompanionReaction
                     mood="curious"
-                    size={115}
-                    title="You haven't posted yet"
-                    subtitle="Share your first recipe tip, cooking question, or dish creation above!"
+                    size={100}
+                    title="No posts yet"
                   />
                 </View>
               }
@@ -959,6 +1115,13 @@ export default function ForumScreen() {
           onClose={() => setEditingPost(null)}
           onSave={handleSaveEdit}
         />
+
+        <BlockedUsersModal
+          visible={showBlockedModal}
+          blockedUsers={blockedUsers}
+          onUnblock={handleUnblockUser}
+          onClose={() => setShowBlockedModal(false)}
+        />
       </SystemBackground>
     </>
   );
@@ -970,6 +1133,88 @@ const styles = StyleSheet.create({
   },
   flexOne: {
     flex: 1,
+  },
+  searchBarRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    backgroundColor: "#FFFFFF",
+    borderWidth: 1,
+    borderColor: "#C8DCBE",
+    borderRadius: 999,
+    paddingHorizontal: 14,
+    height: 42,
+    marginBottom: 10,
+    gap: 8,
+  },
+  searchInput: {
+    flex: 1,
+    fontSize: 13.5,
+    color: "#2D3B26",
+  },
+  activeFilterRow: {
+    flexDirection: "row",
+    marginBottom: 10,
+  },
+  activeFilterPill: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    backgroundColor: "#E4F4E1",
+    borderColor: "#A5C695",
+    borderWidth: 1,
+    borderRadius: 999,
+    paddingHorizontal: 12,
+    paddingVertical: 5,
+  },
+  activeFilterText: {
+    fontSize: 12,
+    fontWeight: "700",
+    color: "#2D3B26",
+  },
+  loadMoreBtn: {
+    marginTop: 6,
+    marginBottom: 16,
+    height: 44,
+    borderRadius: 999,
+    backgroundColor: "#FFFFFF",
+    borderWidth: 1,
+    borderColor: "#C8DCBE",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  loadMoreText: {
+    fontSize: 13.5,
+    fontWeight: "700",
+    color: "#55903B",
+  },
+  blockedSection: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    backgroundColor: "#F3FAF1",
+    borderWidth: 1,
+    borderColor: "#C8DCBE",
+    borderRadius: 14,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    marginTop: 12,
+    gap: 10,
+  },
+  manageBlockedBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 5,
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+    borderRadius: 999,
+    backgroundColor: "#FFFFFF",
+    borderWidth: 1,
+    borderColor: "#C8DCBE",
+  },
+  manageBlockedBtnText: {
+    fontSize: 12,
+    fontWeight: "700",
+    color: "#2D3B26",
   },
   guestCtaCol: {
     width: "100%",

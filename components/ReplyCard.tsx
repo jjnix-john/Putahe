@@ -11,6 +11,7 @@ interface ReplyCardProps {
   isPostAuthor?: boolean;
   onDelete: () => void;
   onReport?: () => void;
+  onBlock?: () => void;
 }
 
 export const ReplyCard = memo(function ReplyCard({
@@ -19,6 +20,7 @@ export const ReplyCard = memo(function ReplyCard({
   isPostAuthor = false,
   onDelete,
   onReport,
+  onBlock,
 }: ReplyCardProps) {
   const authorName =
     reply.profiles?.display_name ?? `Chef ${reply.author_id.slice(0, 6)}`;
@@ -67,12 +69,24 @@ export const ReplyCard = memo(function ReplyCard({
                 <Text style={styles.deleteText}>Delete</Text>
               </Pressable>
             </>
-          ) : onReport ? (
+          ) : onReport || onBlock ? (
             <>
-              <Text style={styles.dotSep}>·</Text>
-              <Pressable onPress={onReport} hitSlop={8}>
-                <Text style={styles.reportText}>Report</Text>
-              </Pressable>
+              {onReport && (
+                <>
+                  <Text style={styles.dotSep}>·</Text>
+                  <Pressable onPress={onReport} hitSlop={8}>
+                    <Text style={styles.reportText}>Report</Text>
+                  </Pressable>
+                </>
+              )}
+              {onBlock && (
+                <>
+                  <Text style={styles.dotSep}>·</Text>
+                  <Pressable onPress={onBlock} hitSlop={8}>
+                    <Text style={styles.reportText}>Block</Text>
+                  </Pressable>
+                </>
+              )}
             </>
           ) : null}
         </View>

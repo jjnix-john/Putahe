@@ -12,6 +12,7 @@ import { router, Stack, useLocalSearchParams } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useRecipes } from "@/stores/RecipeContext";
+import { getRecipeImageSource } from "@/lib/recipeImages";
 import { CompanionReaction } from "@/components/CompanionReaction";
 import { SystemBackground } from "@/components/SystemBackground";
 import type { Ingredient } from "@/types/index";
@@ -164,62 +165,64 @@ export default function RecipeDetailScreen() {
           showsVerticalScrollIndicator={false}
         >
           {/* Hero image */}
-          {recipe.thumbnail ? (
+          {getRecipeImageSource(recipe.thumbnail) ? (
             <Image
-              source={{ uri: recipe.thumbnail }}
-              className="w-full h-56"
+              source={getRecipeImageSource(recipe.thumbnail)!}
+              className="w-full h-60"
               resizeMode="cover"
             />
           ) : (
-            <View className="w-full h-56 bg-[#EDF2EA] items-center justify-center">
+            <View className="w-full h-60 bg-[#EDF2EA] items-center justify-center">
               <Ionicons name="restaurant-outline" size={44} color="#646F58" />
             </View>
           )}
 
-          <View className="mx-3 -mt-4 bg-white/95 border border-[#DCE4D8] rounded-3xl px-4 pt-4 pb-6">
-          {/* Companion reaction banner */}
-          <CompanionReaction
-            mood={
-              saved
-                ? "jumping"
-                : missingIngredients.length > 0
-                  ? "curious"
-                  : "amazed"
-            }
-            size={64}
-            compact
-            title={
-              saved
-                ? "Saved in your Cookbook!"
-                : missingIngredients.length > 0
-                  ? `You're only missing ${missingIngredients.length} ingredient(s)!`
-                  : "Great choice! Let's cook this together!"
-            }
-            subtitle={
-              recipe.prepTimeMinutes || recipe.cookTimeMinutes
-                ? `Prep ${recipe.prepTimeMinutes ?? 15}m • Cook ${
-                    recipe.cookTimeMinutes ?? 25
-                  }m • ${recipe.difficulty ?? "Easy"}`
-                : "Follow the ingredients and step-by-step instructions below."
-            }
-          />
+          <View className="mx-3 -mt-5 bg-white/95 border border-[#DCE4D8] rounded-3xl px-5 pt-5 pb-6">
+          {/* Compact cooking metadata pill row instead of verbose helper card */}
+          {missingIngredients.length > 0 && (
+            <CompanionReaction
+              mood="curious"
+              size={52}
+              compact
+              title={`Missing ${missingIngredients.length} ${
+                missingIngredients.length === 1 ? "ingredient" : "ingredients"
+              }`}
+            />
+          )}
 
           {/* Title + meta */}
           <Text className="text-2xl font-bold text-khaki leading-tight">
             {recipe.title}
           </Text>
 
-          <View className="flex-row flex-wrap gap-2 mt-2">
+          <View className="flex-row flex-wrap items-center gap-2 mt-2.5">
             {recipe.category ? (
-              <View className="bg-[#EDF5EC] rounded-full px-3 py-1">
-                <Text className="text-olive text-sm font-semibold">
+              <View className="bg-[#E4F4E1] rounded-full px-3 py-1">
+                <Text className="text-[#55903B] text-xs font-bold">
                   {recipe.category}
                 </Text>
               </View>
             ) : null}
-            {recipe.area ? (
-              <View className="bg-[#F3F5F0] rounded-full px-3 py-1">
-                <Text className="text-olive-light text-sm">{recipe.area}</Text>
+            {recipe.area && recipe.area !== recipe.category ? (
+              <View className="bg-[#F3FAF1] border border-[#C8DCBE] rounded-full px-3 py-1">
+                <Text className="text-[#4F6347] text-xs font-semibold">
+                  {recipe.area}
+                </Text>
+              </View>
+            ) : null}
+            {(recipe.prepTimeMinutes || recipe.cookTimeMinutes) && (
+              <View className="flex-row items-center gap-1 bg-[#F3FAF1] border border-[#C8DCBE] rounded-full px-3 py-1">
+                <Ionicons name="time-outline" size={12} color="#4F6347" />
+                <Text className="text-[#4F6347] text-xs font-semibold">
+                  {(recipe.prepTimeMinutes ?? 15) + (recipe.cookTimeMinutes ?? 25)} min
+                </Text>
+              </View>
+            )}
+            {recipe.difficulty ? (
+              <View className="bg-[#F3FAF1] border border-[#C8DCBE] rounded-full px-3 py-1">
+                <Text className="text-[#4F6347] text-xs font-semibold">
+                  {recipe.difficulty}
+                </Text>
               </View>
             ) : null}
           </View>

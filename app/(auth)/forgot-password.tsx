@@ -41,7 +41,7 @@ export default function ForgotPasswordScreen() {
       const { error: resetError } = await supabase.auth.resetPasswordForEmail(
         cleanEmail,
         {
-          redirectTo: Linking.createURL("/reset-password"),
+          redirectTo: Linking.createURL("/(auth)/reset-password"),
         }
       );
       if (resetError) throw resetError;

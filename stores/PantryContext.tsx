@@ -6,6 +6,8 @@ import React, {
   useRef,
 } from "react";
 import { getDb, saveCachedRecipesBatch } from "@/lib/database";
+import { isSupabaseConfigured, supabase } from "@/lib/supabase";
+import { useAuth } from "@/stores/AuthContext";
 import {
   deduplicateRecipes,
   getInitialRecipeCatalog,
@@ -89,6 +91,8 @@ function pantryReducer(state: PantryState, action: PantryAction): PantryState {
 const PantryContext = createContext<PantryContextValue | undefined>(undefined);
 
 export function PantryProvider({ children }: { children: React.ReactNode }) {
+  const { session } = useAuth();
+  const userId = session?.user.id ?? null;
   const [state, dispatch] = useReducer(pantryReducer, initialState);
   const ingredientsRef = useRef<PantryIngredient[]>(state.ingredients);
   const pendingAddKeysRef = useRef<Set<string>>(new Set());
@@ -98,25 +102,144 @@ export function PantryProvider({ children }: { children: React.ReactNode }) {
     ingredientsRef.current = state.ingredients;
   }, [state.ingredients]);
 
-  // Load persisted ingredients from SQLite on mount
+  // Re-hydrate & cloud-sync pantry whenever the authenticated user changes
+  // (prevents cross-account leaks after signOut/deleteAccount and restores cloud pantry on signIn)
   useEffect(() => {
+    let cancelled = false;
+
+    // Clear stale match results immediately when auth state changes
+    dispatch({ type: "SET_MATCH_RESULTS", results: null });
+
     (async () => {
+      let localIngredients: PantryIngredient[] = [];
       try {
         const db = await getDb();
         const rows = await db.getAllAsync<PantryIngredientRow>(
           "SELECT * FROM pantry_ingredients ORDER BY added_at DESC"
         );
-        const loaded = rows.map(rowToIngredient);
-        ingredientsRef.current = loaded;
-        dispatch({
-          type: "SET_INGREDIENTS",
-          ingredients: loaded,
-        });
+        localIngredients = rows.map(rowToIngredient);
       } catch {
         // Non-fatal: start with empty pantry list
       }
+
+      if (cancelled) return;
+      ingredientsRef.current = localIngredients;
+      dispatch({
+        type: "SET_INGREDIENTS",
+        ingredients: localIngredients,
+      });
+
+      if (!userId || !isSupabaseConfigured) return;
+
+      try {
+        const { data, error } = await supabase
+          .from("user_pantry_ingredients")
+          .select("id, name, normalized_key, quantity, unit, is_active, added_at")
+          .eq("user_id", userId)
+          .order("added_at", { ascending: false });
+
+        if (cancelled) return;
+        if (error) {
+          if (error.code !== "42P01" && error.code !== "PGRST205") {
+            console.warn("Could not sync pantry:", error.code);
+          }
+          return;
+        }
+
+        const remoteItems: PantryIngredient[] = (
+          (data ?? []) as {
+            id: string;
+            name: string;
+            normalized_key: string;
+            quantity: string | null;
+            unit: string | null;
+            is_active: boolean;
+            added_at: number;
+          }[]
+        ).map((r) => ({
+          id: r.id,
+          name: r.name,
+          normalizedKey: r.normalized_key,
+          quantity: r.quantity,
+          unit: r.unit,
+          isActive: Boolean(r.is_active),
+          addedAt: Number(r.added_at),
+        }));
+
+        const mergedByKey = new Map<string, PantryIngredient>();
+        for (const item of remoteItems) {
+          mergedByKey.set(item.normalizedKey, item);
+        }
+
+        const localOnly: PantryIngredient[] = [];
+        for (const item of localIngredients) {
+          if (!mergedByKey.has(item.normalizedKey)) {
+            mergedByKey.set(item.normalizedKey, item);
+            localOnly.push(item);
+          }
+        }
+
+        const merged = [...mergedByKey.values()].sort(
+          (a, b) => b.addedAt - a.addedAt
+        );
+        if (cancelled) return;
+
+        // Mirror remote pantry items into local SQLite for offline access
+        try {
+          const db = await getDb();
+          for (const item of merged) {
+            await db.runAsync(
+              `INSERT OR REPLACE INTO pantry_ingredients
+               (id, name, normalized_key, quantity, unit, is_active, added_at)
+               VALUES (?, ?, ?, ?, ?, ?, ?)`,
+              [
+                item.id,
+                item.name,
+                item.normalizedKey,
+                item.quantity,
+                item.unit,
+                item.isActive ? 1 : 0,
+                item.addedAt,
+              ]
+            );
+          }
+        } catch {
+          // non-fatal local mirror
+        }
+
+        // Push any local-only guest items up to Supabase
+        if (localOnly.length > 0) {
+          await supabase
+            .from("user_pantry_ingredients")
+            .upsert(
+              localOnly.map((item) => ({
+                user_id: userId,
+                id: item.id,
+                name: item.name,
+                normalized_key: item.normalizedKey,
+                quantity: item.quantity,
+                unit: item.unit,
+                is_active: item.isActive,
+                added_at: item.addedAt,
+              })),
+              { onConflict: "user_id,id" }
+            )
+            .then(() => {}, () => {});
+        }
+
+        if (!cancelled) {
+          ingredientsRef.current = merged;
+          dispatch({ type: "SET_INGREDIENTS", ingredients: merged });
+        }
+      } catch {
+        // Non-fatal if offline
+      }
     })();
-  }, []);
+
+    return () => {
+      cancelled = true;
+    };
+  }, [userId]);
 
   // ─── Actions ────────────────────────────────────────────────────────────────
 
@@ -169,6 +292,25 @@ export function PantryProvider({ children }: { children: React.ReactNode }) {
         type: "ADD_INGREDIENT",
         ingredient: newIngredient,
       });
+
+      if (userId && isSupabaseConfigured) {
+        supabase
+          .from("user_pantry_ingredients")
+          .upsert(
+            {
+              user_id: userId,
+              id,
+              name: trimmed,
+              normalized_key: normalizedKey,
+              quantity: quantity ?? null,
+              unit: unit ?? null,
+              is_active: true,
+              added_at: now,
+            },
+            { onConflict: "user_id,id" }
+          )
+          .then(() => {}, () => {});
+      }
     } finally {
       pendingAddKeysRef.current.delete(normalizedKey);
     }
@@ -179,9 +321,20 @@ export function PantryProvider({ children }: { children: React.ReactNode }) {
     await db.runAsync("DELETE FROM pantry_ingredients WHERE id = ?", [id]);
     ingredientsRef.current = ingredientsRef.current.filter((i) => i.id !== id);
     dispatch({ type: "REMOVE_INGREDIENT", id });
+
+    if (userId && isSupabaseConfigured) {
+      supabase
+        .from("user_pantry_ingredients")
+        .delete()
+        .eq("user_id", userId)
+        .eq("id", id)
+        .then(() => {}, () => {});
+    }
   }
 
   async function toggleIngredient(id: string): Promise<void> {
+    const target = ingredientsRef.current.find((i) => i.id === id);
+    const nextActive = target ? !target.isActive : true;
     const db = await getDb();
     await db.runAsync(
       "UPDATE pantry_ingredients SET is_active = CASE WHEN is_active = 1 THEN 0 ELSE 1 END WHERE id = ?",
@@ -191,6 +344,15 @@ export function PantryProvider({ children }: { children: React.ReactNode }) {
       i.id === id ? { ...i, isActive: !i.isActive } : i
     );
     dispatch({ type: "TOGGLE_INGREDIENT", id });
+
+    if (userId && isSupabaseConfigured) {
+      supabase
+        .from("user_pantry_ingredients")
+        .update({ is_active: nextActive })
+        .eq("user_id", userId)
+        .eq("id", id)
+        .then(() => {}, () => {});
+    }
   }
 
   /**

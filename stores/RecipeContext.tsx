@@ -15,6 +15,8 @@ import {
   searchMeals,
 } from "@/lib/mealdb";
 import { getDb, saveCachedRecipesBatch } from "@/lib/database";
+import { isSupabaseConfigured, supabase } from "@/lib/supabase";
+import { useAuth } from "@/stores/AuthContext";
 import type {
   CachedRecipeRow,
   Recipe,
@@ -95,6 +97,8 @@ function recipeReducer(state: RecipeState, action: RecipeAction): RecipeState {
 const RecipeContext = createContext<RecipeContextValue | undefined>(undefined);
 
 export function RecipeProvider({ children }: { children: React.ReactNode }) {
+  const { session } = useAuth();
+  const userId = session?.user.id ?? null;
   const [state, dispatch] = useReducer(recipeReducer, initialState);
   const loadRecipeSeqRef = useRef(0);
   const searchSeqRef = useRef(0);
@@ -172,21 +176,130 @@ export function RecipeProvider({ children }: { children: React.ReactNode }) {
     }
   }, []);
 
+  // Load initial recipe catalog once on mount
   useEffect(() => {
+    loadCatalog();
+  }, [loadCatalog]);
+
+  // Re-hydrate & cloud-sync saved recipes whenever the authenticated user changes
+  // (prevents cross-account leaks after signOut/deleteAccount and restores cloud cookbook on signIn)
+  useEffect(() => {
+    let cancelled = false;
+
     (async () => {
+      let localRecipes: Recipe[] = [];
       try {
         const db = await getDb();
         const rows = await db.getAllAsync<CachedRecipeRow>(
           "SELECT * FROM saved_recipes ORDER BY cached_at DESC"
         );
-        dispatch({ type: "SET_SAVED", recipes: rows.map(rowToRecipe) });
+        localRecipes = rows.map(rowToRecipe);
       } catch {
         // Non-fatal: start with empty saved recipes list
       }
+
+      if (cancelled) return;
+      savedRecipesRef.current = localRecipes;
+      dispatch({ type: "SET_SAVED", recipes: localRecipes });
+
+      if (!userId || !isSupabaseConfigured) return;
+
+      try {
+        const { data, error } = await supabase
+          .from("user_saved_recipes")
+          .select("recipe_id, recipe_data, saved_at")
+          .eq("user_id", userId)
+          .order("saved_at", { ascending: false });
+
+        if (cancelled) return;
+        if (error) {
+          if (error.code !== "42P01" && error.code !== "PGRST205") {
+            console.warn("Could not sync saved recipes:", error.code);
+          }
+          return;
+        }
+
+        const remoteRows = (data ?? []) as {
+          recipe_id: string;
+          recipe_data: Recipe;
+          saved_at: number;
+        }[];
+        const mergedMap = new Map<string, Recipe>();
+        const remoteIds = new Set<string>();
+
+        for (const r of remoteRows) {
+          if (r.recipe_data && r.recipe_data.id) {
+            mergedMap.set(r.recipe_data.id, r.recipe_data);
+            remoteIds.add(r.recipe_data.id);
+          }
+        }
+
+        const localOnly: Recipe[] = [];
+        for (const local of localRecipes) {
+          if (!mergedMap.has(local.id)) {
+            mergedMap.set(local.id, local);
+            localOnly.push(local);
+          }
+        }
+
+        const merged = [...mergedMap.values()];
+        if (cancelled) return;
+
+        // Persist remote recipes locally for offline access
+        try {
+          const db = await getDb();
+          for (const rec of merged) {
+            const row = recipeToRow(rec);
+            await db.runAsync(
+              `INSERT OR REPLACE INTO saved_recipes
+               (id, title, category, area, instructions, thumbnail, ingredients, source, cached_at)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+              [
+                row.id,
+                row.title,
+                row.category,
+                row.area,
+                row.instructions,
+                row.thumbnail,
+                row.ingredients,
+                row.source,
+                row.cached_at,
+              ]
+            );
+          }
+        } catch {
+          // non-fatal local mirror
+        }
+
+        // Push any local-only guest saves up to the newly signed-in account
+        if (localOnly.length > 0) {
+          await supabase
+            .from("user_saved_recipes")
+            .upsert(
+              localOnly.map((rec) => ({
+                user_id: userId,
+                recipe_id: rec.id,
+                recipe_data: rec,
+                saved_at: Date.now(),
+              })),
+              { onConflict: "user_id,recipe_id" }
+            )
+            .then(() => {}, () => {});
+        }
+
+        if (!cancelled) {
+          savedRecipesRef.current = merged;
+          dispatch({ type: "SET_SAVED", recipes: merged });
+        }
+      } catch {
+        // Non-fatal if offline
+      }
     })();
 
-    loadCatalog();
-  }, [loadCatalog]);
+    return () => {
+      cancelled = true;
+    };
+  }, [userId]);
 
   const selectCategory = useCallback(
     async (category: string): Promise<void> => {
@@ -373,6 +486,22 @@ export function RecipeProvider({ children }: { children: React.ReactNode }) {
     ];
     savedRecipesRef.current = updated;
     dispatch({ type: "SET_SAVED", recipes: updated });
+
+    // Best-effort cloud sync when signed in
+    if (userId && isSupabaseConfigured) {
+      supabase
+        .from("user_saved_recipes")
+        .upsert(
+          {
+            user_id: userId,
+            recipe_id: recipe.id,
+            recipe_data: recipe,
+            saved_at: Date.now(),
+          },
+          { onConflict: "user_id,recipe_id" }
+        )
+        .then(() => {}, () => {});
+    }
   }
 
   async function removeSavedRecipe(id: string): Promise<void> {
@@ -384,6 +513,16 @@ export function RecipeProvider({ children }: { children: React.ReactNode }) {
       type: "SET_SAVED",
       recipes: updated,
     });
+
+    // Best-effort cloud sync when signed in
+    if (userId && isSupabaseConfigured) {
+      supabase
+        .from("user_saved_recipes")
+        .delete()
+        .eq("user_id", userId)
+        .eq("recipe_id", id)
+        .then(() => {}, () => {});
+    }
   }
 
   function isRecipeSaved(id: string): boolean {

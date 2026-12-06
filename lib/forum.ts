@@ -8,6 +8,7 @@ import {
   validateModeratedContent,
 } from "@/lib/security";
 import type {
+  BlockedUser,
   ForumNotification,
   ForumNotificationType,
   ForumPost,
@@ -20,9 +21,15 @@ const LOCAL_LIKES_KEY = "forum_local_likes";
 const LOCAL_NOTIFS_KEY = "forum_local_notifications";
 const LOCAL_READ_IDS_KEY = "forum_local_read_notif_ids";
 const LOCAL_CLEARED_AT_KEY = "forum_local_notifs_cleared_at";
+const LOCAL_BLOCKED_USERS_KEY = "forum_local_blocked_users";
 
 function isMissingTableError(error: { code?: string } | null | undefined): boolean {
-  return error?.code === "42P01" || error?.code === "PGRST205";
+  return (
+    error?.code === "42P01" ||
+    error?.code === "PGRST205" ||
+    error?.code === "42883" ||
+    error?.code === "PGRST202"
+  );
 }
 
 function getNotificationKey(n: {
@@ -182,6 +189,12 @@ export async function recordForumNotification(params: {
   postTitle: string;
   preview?: string;
 }): Promise<void> {
+  // Never store notifications intended for OTHER users in the current user's local device cache.
+  // Cross-user likes/comments/shares are delivered server-side via Postgres triggers / RPCs.
+  if (params.recipientId !== params.actorId) {
+    return;
+  }
+
   const newNotif: ForumNotification = {
     id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
     recipient_id: params.recipientId,
@@ -195,19 +208,170 @@ export async function recordForumNotification(params: {
     created_at: new Date().toISOString(),
   };
 
-  // Store locally for immediate activity feedback; remote `forum_notifications`
-  // rows for likes & comments are generated server-side by Postgres triggers (Migration 004).
   const existing = await getLocalNotifications();
   await saveLocalNotifications([newNotif, ...existing]);
+}
+
+// ─── User Blocking (UGC Safety / App Store Guideline 1.2) ────────────────────
+
+async function getLocalBlockedUsers(): Promise<BlockedUser[]> {
+  try {
+    const db = await getDb();
+    const row = await db.getFirstAsync<{ value: string }>(
+      "SELECT value FROM db_meta WHERE key = ?",
+      [LOCAL_BLOCKED_USERS_KEY]
+    );
+    if (row?.value) {
+      return JSON.parse(row.value) as BlockedUser[];
+    }
+  } catch {
+    // ignore
+  }
+  return [];
+}
+
+async function saveLocalBlockedUsers(list: BlockedUser[]): Promise<void> {
+  try {
+    const db = await getDb();
+    await db.runAsync(
+      "INSERT OR REPLACE INTO db_meta (key, value) VALUES (?, ?)",
+      [LOCAL_BLOCKED_USERS_KEY, JSON.stringify(list)]
+    );
+  } catch {
+    // ignore
+  }
+}
+
+export async function getBlockedUsers(userId: string): Promise<BlockedUser[]> {
+  const local = await getLocalBlockedUsers();
+  const { data, error } = await supabase
+    .from("forum_blocked_users")
+    .select(
+      `
+      blocked_id, created_at,
+      profiles:blocked_id ( display_name, avatar_url )
+    `
+    )
+    .eq("blocker_id", userId)
+    .order("created_at", { ascending: false });
+
+  if (error) {
+    if (isMissingTableError(error)) return local;
+    return local;
+  }
+
+  const remote: BlockedUser[] = (data ?? []).map((row) => {
+    const profile = (
+      row as unknown as {
+        profiles?: { display_name?: string | null; avatar_url?: string | null } | null;
+      }
+    ).profiles;
+    return {
+      blocked_id: row.blocked_id as string,
+      display_name: profile?.display_name ?? null,
+      avatar_url: profile?.avatar_url ?? null,
+      created_at: row.created_at as string,
+    };
+  });
+
+  await saveLocalBlockedUsers(remote);
+  return remote;
+}
+
+export async function blockUser(params: {
+  blockedId: string;
+  displayName?: string | null;
+  avatarUrl?: string | null;
+}): Promise<void> {
+  enforceRateLimit("forum_block_user", 10, 60_000);
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+  if (!user) throw new Error("Please sign in to block a user.");
+  if (user.id === params.blockedId) {
+    throw new Error("You cannot block yourself.");
+  }
+
+  const { error } = await supabase.from("forum_blocked_users").insert({
+    blocker_id: user.id,
+    blocked_id: params.blockedId,
+  });
+
+  if (error && error.code !== "23505" && !isMissingTableError(error)) {
+    throw new Error(
+      toSafeErrorMessage(error, "Could not block user right now.")
+    );
+  }
+
+  const existing = await getLocalBlockedUsers();
+  if (!existing.some((u) => u.blocked_id === params.blockedId)) {
+    await saveLocalBlockedUsers([
+      {
+        blocked_id: params.blockedId,
+        display_name: params.displayName ?? null,
+        avatar_url: params.avatarUrl ?? null,
+        created_at: new Date().toISOString(),
+      },
+      ...existing,
+    ]);
+  }
+}
+
+export async function unblockUser(blockedId: string): Promise<void> {
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+  if (!user) throw new Error("Please sign in to unblock a user.");
+
+  const { error } = await supabase
+    .from("forum_blocked_users")
+    .delete()
+    .eq("blocker_id", user.id)
+    .eq("blocked_id", blockedId);
+
+  if (error && !isMissingTableError(error)) {
+    throw new Error(
+      toSafeErrorMessage(error, "Could not unblock user right now.")
+    );
+  }
+
+  const existing = await getLocalBlockedUsers();
+  await saveLocalBlockedUsers(
+    existing.filter((u) => u.blocked_id !== blockedId)
+  );
+}
+
+/**
+ * Lightweight query fetching only the current user's own post IDs & titles
+ * (avoids loading the entire community feed just to check notifications).
+ */
+export async function getOwnPostSummaries(
+  userId: string
+): Promise<Pick<ForumPost, "id" | "title">[]> {
+  const { data, error } = await supabase
+    .from("forum_posts")
+    .select("id, title")
+    .eq("author_id", userId)
+    .order("created_at", { ascending: false })
+    .limit(100);
+
+  if (error) return [];
+  return (data ?? []) as Pick<ForumPost, "id" | "title">[];
 }
 
 // ─── Threads ──────────────────────────────────────────────────────────────────
 
 /**
- * Fetch all forum posts, most recent first.
+ * Fetch forum posts, most recent first, with pagination support.
  * Joins author profile, counts replies, and merges likes (remote + local fallback).
  */
-export async function getThreads(currentUserId?: string): Promise<ForumPost[]> {
+export async function getThreads(
+  currentUserId?: string,
+  options?: { limit?: number; offset?: number }
+): Promise<ForumPost[]> {
+  const limit = Math.min(Math.max(options?.limit ?? 30, 1), 100);
+  const offset = Math.max(options?.offset ?? 0, 0);
+
   const { data, error } = await supabase
     .from("forum_posts")
     .select(
@@ -218,7 +382,7 @@ export async function getThreads(currentUserId?: string): Promise<ForumPost[]> {
     `
     )
     .order("created_at", { ascending: false })
-    .limit(100);
+    .range(offset, offset + limit - 1);
 
   if (error) throw error;
 
@@ -536,16 +700,14 @@ export async function shareForumPost(
     message,
   });
 
-  if (result.action === Share.sharedAction && userId) {
-    await recordForumNotification({
-      recipientId: post.author_id,
-      actorId: userId,
-      actorName,
-      type: "share",
-      postId: post.id,
-      postTitle: post.title,
-      preview: `${actorName} shared "${post.title}"`,
+  if (result.action === Share.sharedAction && userId && post.author_id !== userId) {
+    // Deliver share notification to post author server-side via SECURITY DEFINER RPC (Migration 005)
+    const { error: shareErr } = await supabase.rpc("record_post_share", {
+      p_post_id: post.id,
     });
+    if (shareErr && !isMissingTableError(shareErr)) {
+      console.warn("Could not record share notification:", shareErr.code);
+    }
   }
 }
 
@@ -692,11 +854,13 @@ export async function reportForumContent(params: {
  */
 export async function getNotifications(
   userId: string,
-  myPosts: ForumPost[] = []
+  myPosts: Pick<ForumPost, "id" | "title">[] = []
 ): Promise<ForumNotification[]> {
   const clearedAt = await getLocalClearedAt();
   const localList = (await getLocalNotifications()).filter(
-    (n) => new Date(n.created_at).getTime() > clearedAt
+    (n) =>
+      n.recipient_id === userId &&
+      new Date(n.created_at).getTime() > clearedAt
   );
   let remoteList: ForumNotification[] = [];
 

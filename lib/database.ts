@@ -3,18 +3,106 @@ import type { SQLiteDatabase } from "expo-sqlite";
 import type { CachedRecipeRow, PantryIngredientRow } from "@/types/index";
 
 // ─── Database version — bump this to trigger future migrations ───────────────
-const DB_VERSION = 1;
+const DB_VERSION = 2;
 const CACHE_TTL_MS = 7 * 24 * 60 * 60 * 1000; // 7 days
 
 let _db: SQLiteDatabase | null = null;
 let _dbPromise: Promise<SQLiteDatabase> | null = null;
 let _nativeUnavailable = false;
 
-// In-memory fallback store when the native ExpoSQLite binary is missing
+// In-memory fallback store when the native ExpoSQLite binary is missing (or on Web)
 const _memRecipes = new Map<string, CachedRecipeRow>();
 const _memPantry = new Map<string, PantryIngredientRow>();
 const _memMeta = new Map<string, string>();
 const _memSaved = new Map<string, CachedRecipeRow>();
+
+const WEB_STORAGE_KEYS = {
+  saved: "putahe.db.saved_recipes.v1",
+  pantry: "putahe.db.pantry_ingredients.v1",
+  meta: "putahe.db.meta.v1",
+} as const;
+
+let _webHydrated = false;
+
+function getWebStorage(): Storage | null {
+  if (Platform.OS !== "web") return null;
+  try {
+    if (typeof window !== "undefined" && window.localStorage) {
+      return window.localStorage;
+    }
+  } catch {
+    // Private browsing or SSR
+  }
+  return null;
+}
+
+function hydrateWebStoreOnce(): void {
+  if (_webHydrated) return;
+  _webHydrated = true;
+  const storage = getWebStorage();
+  if (!storage) return;
+
+  try {
+    const rawSaved = storage.getItem(WEB_STORAGE_KEYS.saved);
+    if (rawSaved) {
+      const entries = JSON.parse(rawSaved) as [string, CachedRecipeRow][];
+      for (const [k, v] of entries) {
+        if (k && v) _memSaved.set(k, v);
+      }
+    }
+  } catch {
+    // ignore corrupt storage
+  }
+
+  try {
+    const rawPantry = storage.getItem(WEB_STORAGE_KEYS.pantry);
+    if (rawPantry) {
+      const entries = JSON.parse(rawPantry) as [string, PantryIngredientRow][];
+      for (const [k, v] of entries) {
+        if (k && v) _memPantry.set(k, v);
+      }
+    }
+  } catch {
+    // ignore corrupt storage
+  }
+
+  try {
+    const rawMeta = storage.getItem(WEB_STORAGE_KEYS.meta);
+    if (rawMeta) {
+      const entries = JSON.parse(rawMeta) as [string, string][];
+      for (const [k, v] of entries) {
+        if (k && typeof v === "string") _memMeta.set(k, v);
+      }
+    }
+  } catch {
+    // ignore corrupt storage
+  }
+}
+
+function persistWebStore(bucket: "saved" | "pantry" | "meta"): void {
+  const storage = getWebStorage();
+  if (!storage) return;
+  try {
+    if (bucket === "saved") {
+      storage.setItem(
+        WEB_STORAGE_KEYS.saved,
+        JSON.stringify([..._memSaved.entries()])
+      );
+    } else if (bucket === "pantry") {
+      storage.setItem(
+        WEB_STORAGE_KEYS.pantry,
+        JSON.stringify([..._memPantry.entries()])
+      );
+    } else if (bucket === "meta") {
+      storage.setItem(
+        WEB_STORAGE_KEYS.meta,
+        JSON.stringify([..._memMeta.entries()])
+      );
+    }
+  } catch {
+    // Ignore quota exceeded or private browsing errors
+  }
+}
 
 const memoryDb = {
   async execAsync(_source: string): Promise<void> {
@@ -88,6 +176,7 @@ const memoryDb = {
         source: sourceUrl,
         cached_at: saved_at,
       });
+      persistWebStore("saved");
     } else if (sql.startsWith("DELETE FROM SAVED_RECIPES")) {
       if (params.length === 0 || sql.includes("WHERE 1=1")) {
         _memSaved.clear();
@@ -95,6 +184,7 @@ const memoryDb = {
         const [id] = params as [string];
         _memSaved.delete(id);
       }
+      persistWebStore("saved");
     } else if (sql.startsWith("DELETE FROM CACHED_RECIPES")) {
       if (params.length === 0 || sql.includes("WHERE 1=1")) {
         _memRecipes.clear();
@@ -104,6 +194,27 @@ const memoryDb = {
           if (v.cached_at < cutoff) _memRecipes.delete(k);
         }
       }
+    } else if (sql.startsWith("INSERT OR REPLACE INTO PANTRY_INGREDIENTS")) {
+      const [id, name, normalized_key, quantity, unit, is_active, added_at] =
+        params as [
+          string,
+          string,
+          string,
+          string | null,
+          string | null,
+          number,
+          number,
+        ];
+      _memPantry.set(id, {
+        id,
+        name,
+        normalized_key,
+        quantity,
+        unit,
+        is_active: is_active ? 1 : 0,
+        added_at,
+      });
+      persistWebStore("pantry");
     } else if (sql.startsWith("INSERT INTO PANTRY_INGREDIENTS")) {
       const [id, name, normalized_key, quantity, unit, added_at] = params as [
         string,
@@ -122,6 +233,7 @@ const memoryDb = {
         is_active: 1,
         added_at,
       });
+      persistWebStore("pantry");
     } else if (sql.startsWith("DELETE FROM PANTRY_INGREDIENTS")) {
       if (params.length === 0 || sql.includes("WHERE 1=1")) {
         _memPantry.clear();
@@ -129,6 +241,7 @@ const memoryDb = {
         const [id] = params as [string];
         _memPantry.delete(id);
       }
+      persistWebStore("pantry");
     } else if (sql.startsWith("DELETE FROM DB_META")) {
       if (sql.includes("KEY != 'VERSION'")) {
         const version = _memMeta.get("version");
@@ -140,11 +253,13 @@ const memoryDb = {
       } else {
         _memMeta.clear();
       }
+      persistWebStore("meta");
     } else if (sql.startsWith("UPDATE PANTRY_INGREDIENTS")) {
       const [id] = params as [string];
       const existing = _memPantry.get(id);
       if (existing) {
         existing.is_active = existing.is_active === 1 ? 0 : 1;
+        persistWebStore("pantry");
       }
     } else if (
       sql.startsWith("INSERT INTO DB_META") ||
@@ -152,6 +267,7 @@ const memoryDb = {
     ) {
       const [key, value] = params as [string, string];
       _memMeta.set(key, value);
+      persistWebStore("meta");
     }
     return { changes: 1, lastInsertRowId: 0 };
   },
@@ -205,6 +321,7 @@ export async function getDb(): Promise<SQLiteDatabase> {
   if (_db) return _db;
   if (_nativeUnavailable || Platform.OS === "web") {
     _nativeUnavailable = true;
+    hydrateWebStoreOnce();
     return memoryDb;
   }
   if (_dbPromise) return _dbPromise;
@@ -317,8 +434,18 @@ export async function initDatabase(): Promise<void> {
       "INSERT INTO db_meta (key, value) VALUES (?, ?)",
       ["version", String(DB_VERSION)]
     );
+  } else if (Number(row.value) < DB_VERSION) {
+    // v2 migration: flush stale cached_recipes from v1 so refreshed recipe photos load cleanly
+    try {
+      await db.runAsync("DELETE FROM cached_recipes WHERE 1=1");
+      await db.runAsync(
+        "INSERT OR REPLACE INTO db_meta (key, value) VALUES (?, ?)",
+        ["version", String(DB_VERSION)]
+      );
+    } catch {
+      // non-fatal
+    }
   }
-  // Future: compare row.value to DB_VERSION and run incremental migrations
 }
 
 /**

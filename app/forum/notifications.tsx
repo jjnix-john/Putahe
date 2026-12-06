@@ -14,11 +14,12 @@ import {
 import { router, Stack } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
 import { useAuth } from "@/stores/AuthContext";
+import { useTheme } from "@/stores/ThemeContext";
 import {
   clearAllNotifications,
   emitForumUnreadCount,
   getNotifications,
-  getThreads,
+  getOwnPostSummaries,
   markAllNotificationsRead,
   markNotificationRead,
 } from "@/lib/forum";
@@ -42,7 +43,8 @@ const FILTER_OPTIONS: { key: NotifFilter; label: string }[] = [
 ];
 
 export default function ForumNotificationsScreen() {
-  const { session, companion } = useAuth();
+  const { session, companion, defaultCompanionIconId } = useAuth();
+  const { colors } = useTheme();
   const userId = session?.user.id;
 
   const [notifications, setNotifications] = useState<ForumNotification[]>([]);
@@ -62,8 +64,7 @@ export default function ForumNotificationsScreen() {
       if (!silent) setLoading(true);
       setError(null);
       try {
-        const allThreads = await getThreads(userId);
-        const ownPosts = allThreads.filter((p) => p.author_id === userId);
+        const ownPosts = await getOwnPostSummaries(userId);
         const fetched = await getNotifications(userId, ownPosts);
         setNotifications(fetched);
       } catch (e: unknown) {
@@ -85,8 +86,7 @@ export default function ForumNotificationsScreen() {
         return;
       }
       try {
-        const allThreads = await getThreads(userId);
-        const ownPosts = allThreads.filter((p) => p.author_id === userId);
+        const ownPosts = await getOwnPostSummaries(userId);
         const fetched = await getNotifications(userId, ownPosts);
         if (!cancelled) {
           setNotifications(fetched);
@@ -111,20 +111,20 @@ export default function ForumNotificationsScreen() {
     }
 
     const channel = supabase
-      .channel("forum_notifications_live")
+      .channel(`forum_notifications_live_${userId}`)
       .on(
         "postgres_changes",
-        { event: "*", schema: "public", table: "forum_notifications" },
+        {
+          event: "*",
+          schema: "public",
+          table: "forum_notifications",
+          filter: `recipient_id=eq.${userId}`,
+        },
         () => loadNotifications(true)
       )
       .on(
         "postgres_changes",
         { event: "INSERT", schema: "public", table: "forum_replies" },
-        () => loadNotifications(true)
-      )
-      .on(
-        "postgres_changes",
-        { event: "INSERT", schema: "public", table: "forum_likes" },
         () => loadNotifications(true)
       )
       .subscribe();
@@ -178,7 +178,7 @@ export default function ForumNotificationsScreen() {
     openingRef.current = true;
     try {
       if (userId && !item.is_read) {
-        await markNotificationRead(item, userId);
+        await markNotificationRead(item, userId).catch(() => {});
         setNotifications((prev) => {
           const next = prev.map((n) =>
             n.id === item.id ? { ...n, is_read: true } : n
@@ -187,16 +187,21 @@ export default function ForumNotificationsScreen() {
           return next;
         });
       }
+      if (!item.post_id) {
+        Alert.alert("Unavailable", "This post is no longer available.");
+        return;
+      }
       router.push({
         pathname: "/forum/[id]",
-        params: { id: item.post_id },
+        params:
+          item.type === "comment"
+            ? { id: item.post_id, focus: "comments" }
+            : { id: item.post_id },
       });
-    } catch {
-      // ignore navigation/read errors
     } finally {
       setTimeout(() => {
         openingRef.current = false;
-      }, 400);
+      }, 350);
     }
   }
 
@@ -246,9 +251,9 @@ export default function ForumNotificationsScreen() {
           title: "Notifications",
           headerBackTitle: "Community",
           headerShown: true,
-          headerStyle: { backgroundColor: "#FFFFFF" },
-          headerTintColor: "#504B3A",
-          headerTitleStyle: { color: "#504B3A", fontWeight: "800" },
+          headerStyle: { backgroundColor: colors.surface },
+          headerTintColor: colors.textPrimary,
+          headerTitleStyle: { color: colors.textPrimary, fontWeight: "800" },
           headerShadowVisible: false,
           headerRight: () => (
             <View style={styles.headerActions}>
@@ -382,7 +387,7 @@ export default function ForumNotificationsScreen() {
                 const isSelf = notif.actor_id === userId;
                 const avatarOpt = getCompanionOption(
                   isSelf
-                    ? companion?.iconId
+                    ? companion?.iconId ?? defaultCompanionIconId
                     : getFallbackAvatarId(notif.actor_id)
                 );
 

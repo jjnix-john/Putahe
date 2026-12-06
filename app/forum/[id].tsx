@@ -17,6 +17,8 @@ import { Ionicons } from "@expo/vector-icons";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useAuth } from "@/stores/AuthContext";
 import {
+  blockUser,
+  getBlockedUsers,
   getThreadById,
   getReplies,
   createReply,
@@ -36,14 +38,16 @@ import { SystemBackground } from "@/components/SystemBackground";
 import type { ForumPost, ForumReply } from "@/types/index";
 
 export default function ThreadDetailScreen() {
-  const { id } = useLocalSearchParams<{ id: string }>();
-  const { session, companion } = useAuth();
+  const { id, focus } = useLocalSearchParams<{ id: string; focus?: string }>();
+  const { session, companion, defaultCompanionIconId } = useAuth();
   const insets = useSafeAreaInsets();
+  const listRef = useRef<FlatList<ForumReply>>(null);
   const commentInputRef = useRef<ComponentRef<typeof TextInput>>(null);
   const likingRef = useRef(false);
 
   const [post, setPost] = useState<ForumPost | null>(null);
   const [replies, setReplies] = useState<ForumReply[]>([]);
+  const [blockedIds, setBlockedIds] = useState<Set<string>>(new Set());
   const [loadingPost, setLoadingPost] = useState(true);
   const [replyBody, setReplyBody] = useState("");
   const [submitting, setSubmitting] = useState(false);
@@ -57,7 +61,9 @@ export default function ThreadDetailScreen() {
   const [savingEdit, setSavingEdit] = useState(false);
 
   const userId = session?.user.id;
-  const currentUserAvatar = getCompanionOption(companion?.iconId);
+  const currentUserAvatar = getCompanionOption(
+    companion?.iconId ?? defaultCompanionIconId
+  );
   const actorName =
     companion?.name ||
     (session?.user.user_metadata?.display_name as string | undefined) ||
@@ -70,13 +76,21 @@ export default function ThreadDetailScreen() {
 
     (async () => {
       try {
-        const [fetchedPost, fetchedReplies] = await Promise.all([
+        const [fetchedPost, fetchedReplies, blockedList] = await Promise.all([
           getThreadById(id, userId),
           getReplies(id),
+          userId ? getBlockedUsers(userId) : Promise.resolve([]),
         ]);
         if (!cancelled) {
+          const blockedSet = new Set(blockedList.map((b) => b.blocked_id));
+          setBlockedIds(blockedSet);
           setPost(fetchedPost);
           setReplies(fetchedReplies);
+          if (focus === "comments" && fetchedReplies.length > 0) {
+            setTimeout(() => {
+              listRef.current?.scrollToEnd({ animated: true });
+            }, 250);
+          }
         }
       } catch (e: unknown) {
         if (!cancelled) {
@@ -92,7 +106,7 @@ export default function ThreadDetailScreen() {
     return () => {
       cancelled = true;
     };
-  }, [id, userId]);
+  }, [id, userId, focus]);
 
   async function handleToggleLike() {
     if (!post || !userId || likingRef.current) return;
@@ -295,6 +309,43 @@ export default function ThreadDetailScreen() {
     );
   }
 
+  function handleBlockUser(
+    targetUserId: string,
+    targetName: string,
+    avatarUrl?: string | null,
+    navigateBack = false
+  ) {
+    Alert.alert(
+      "Block Chef",
+      `Block ${targetName}? Their posts and comments will be hidden from you.`,
+      [
+        { text: "Cancel", style: "cancel" },
+        {
+          text: "Block",
+          style: "destructive",
+          onPress: async () => {
+            try {
+              await blockUser({
+                blockedId: targetUserId,
+                displayName: targetName,
+                avatarUrl: avatarUrl ?? null,
+              });
+              setBlockedIds((prev) => new Set([...prev, targetUserId]));
+              if (navigateBack) {
+                router.back();
+              }
+            } catch (e: unknown) {
+              Alert.alert(
+                "Notice",
+                toSafeErrorMessage(e, "Could not block this user right now.")
+              );
+            }
+          },
+        },
+      ]
+    );
+  }
+
   if (loadingPost) {
     return (
       <>
@@ -378,6 +429,7 @@ export default function ThreadDetailScreen() {
           keyboardVerticalOffset={Platform.OS === "ios" ? insets.top + 44 : 0}
         >
           <FlatList
+            ref={listRef}
             data={replies}
             keyExtractor={(item) => item.id}
             contentContainerStyle={styles.listContent}
@@ -448,17 +500,42 @@ export default function ThreadDetailScreen() {
                         </Pressable>
                       </View>
                     ) : (
-                      <Pressable
-                        onPress={handleReportPost}
-                        style={styles.subtleIconBtn}
-                        hitSlop={6}
-                      >
-                        <Ionicons
-                          name="flag-outline"
-                          size={16}
-                          color="#7D8570"
-                        />
-                      </Pressable>
+                      <View style={styles.ownerBtns}>
+                        <Pressable
+                          onPress={handleReportPost}
+                          style={styles.subtleIconBtn}
+                          hitSlop={6}
+                          accessibilityRole="button"
+                          accessibilityLabel="Report post"
+                        >
+                          <Ionicons
+                            name="flag-outline"
+                            size={16}
+                            color="#7D8570"
+                          />
+                        </Pressable>
+                        <Pressable
+                          onPress={() =>
+                            handleBlockUser(
+                              post.author_id,
+                              post.profiles?.display_name ??
+                                `Chef ${post.author_id.slice(0, 6)}`,
+                              post.profiles?.avatar_url,
+                              true
+                            )
+                          }
+                          style={styles.subtleIconBtn}
+                          hitSlop={6}
+                          accessibilityRole="button"
+                          accessibilityLabel="Block author"
+                        >
+                          <Ionicons
+                            name="ban-outline"
+                            size={16}
+                            color="#7D8570"
+                          />
+                        </Pressable>
+                      </View>
                     )}
                   </View>
 
@@ -567,19 +644,32 @@ export default function ThreadDetailScreen() {
                 </Text>
               </View>
             }
-            renderItem={({ item }) => (
-              <ReplyCard
-                reply={item}
-                isOwn={userId === item.author_id}
-                isPostAuthor={item.author_id === post.author_id}
-                onDelete={() => handleDeleteReply(item.id)}
-                onReport={
-                  userId !== item.author_id
-                    ? () => handleReportReply(item.id)
-                    : undefined
-                }
-              />
-            )}
+            renderItem={({ item }) =>
+              blockedIds.has(item.author_id) ? null : (
+                <ReplyCard
+                  reply={item}
+                  isOwn={userId === item.author_id}
+                  isPostAuthor={item.author_id === post.author_id}
+                  onDelete={() => handleDeleteReply(item.id)}
+                  onReport={
+                    userId !== item.author_id
+                      ? () => handleReportReply(item.id)
+                      : undefined
+                  }
+                  onBlock={
+                    userId !== item.author_id
+                      ? () =>
+                          handleBlockUser(
+                            item.author_id,
+                            item.profiles?.display_name ??
+                              `Chef ${item.author_id.slice(0, 6)}`,
+                            item.profiles?.avatar_url
+                          )
+                      : undefined
+                  }
+                />
+              )
+            }
           />
 
           {/* Facebook-style Bottom Comment Composer */}

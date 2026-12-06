@@ -8,6 +8,7 @@ import * as Linking from "expo-linking";
 import { supabase } from "@/lib/supabase";
 import { clearAllLocalUserData, getDb } from "@/lib/database";
 import { emitForumUnreadCount } from "@/lib/forum";
+import { getFallbackAvatarId } from "@/lib/format";
 import {
   enforceRateLimit,
   fetchWithTimeout,
@@ -23,10 +24,16 @@ import type {
 
 // ─── Reducer ─────────────────────────────────────────────────────────────────
 
+function randomCompanionIconId(): string {
+  const idx = Math.floor(Math.random() * 5) + 1;
+  return `companion-${idx}`;
+}
+
 const initialState: AuthState = {
   session: null,
   user: null,
   companion: null,
+  defaultCompanionIconId: randomCompanionIconId(),
   isGuest: false,
   loading: true,
 };
@@ -38,6 +45,9 @@ function authReducer(state: AuthState, action: AuthAction): AuthState {
         ...state,
         session: action.session,
         user: action.session?.user ?? null,
+        defaultCompanionIconId: action.session?.user?.id
+          ? getFallbackAvatarId(action.session.user.id)
+          : state.defaultCompanionIconId,
         isGuest: action.session ? false : state.isGuest,
         loading: false,
       };
@@ -45,6 +55,11 @@ function authReducer(state: AuthState, action: AuthAction): AuthState {
       return {
         ...state,
         companion: action.companion,
+      };
+    case "SET_DEFAULT_COMPANION_ICON":
+      return {
+        ...state,
+        defaultCompanionIconId: action.iconId,
       };
     case "SET_GUEST":
       return {
@@ -62,15 +77,24 @@ function authReducer(state: AuthState, action: AuthAction): AuthState {
 
 const AuthContext = createContext<AuthContextValue | undefined>(undefined);
 
-async function loadLocalCompanion(): Promise<CookingCompanion | null> {
+function getCompanionMetaKey(userId?: string | null): string {
+  return userId ? `cooking_companion:${userId}` : "cooking_companion:guest";
+}
+
+async function loadLocalCompanion(
+  userId?: string | null
+): Promise<CookingCompanion | null> {
   try {
     const db = await getDb();
     const row = await db.getFirstAsync<{ value: string }>(
       "SELECT value FROM db_meta WHERE key = ?",
-      ["cooking_companion"]
+      [getCompanionMetaKey(userId)]
     );
     if (row?.value) {
-      return JSON.parse(row.value) as CookingCompanion;
+      const parsed = JSON.parse(row.value) as CookingCompanion;
+      if (parsed?.name?.trim() && parsed?.iconId) {
+        return parsed;
+      }
     }
   } catch {
     // ignore
@@ -78,31 +102,63 @@ async function loadLocalCompanion(): Promise<CookingCompanion | null> {
   return null;
 }
 
+async function getOrCreateGuestDefaultIcon(): Promise<string> {
+  try {
+    const db = await getDb();
+    const row = await db.getFirstAsync<{ value: string }>(
+      "SELECT value FROM db_meta WHERE key = ?",
+      ["guest_default_companion_icon"]
+    );
+    if (row?.value) return row.value;
+    const picked = randomCompanionIconId();
+    await db.runAsync(
+      "INSERT OR REPLACE INTO db_meta (key, value) VALUES (?, ?)",
+      ["guest_default_companion_icon", picked]
+    );
+    return picked;
+  } catch {
+    return randomCompanionIconId();
+  }
+}
+
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [state, dispatch] = useReducer(authReducer, initialState);
 
   useEffect(() => {
     let mounted = true;
-    let resolvedRemoteCompanion = false;
 
-    // Load any locally saved companion immediately unless remote metadata wins first
-    loadLocalCompanion().then((localComp) => {
-      if (mounted && localComp && !resolvedRemoteCompanion) {
-        dispatch({ type: "SET_COMPANION", companion: localComp });
+    const resolveCompanionForSession = async (
+      session: AuthState["session"]
+    ) => {
+      if (!mounted) return;
+      const uid = session?.user?.id ?? null;
+      if (uid) {
+        const metaComp = session?.user?.user_metadata?.cooking_companion as
+          | CookingCompanion
+          | undefined;
+        if (metaComp?.name?.trim() && metaComp?.iconId) {
+          dispatch({ type: "SET_COMPANION", companion: metaComp });
+          return;
+        }
+        const userLocal = await loadLocalCompanion(uid);
+        if (mounted) {
+          dispatch({ type: "SET_COMPANION", companion: userLocal });
+        }
+      } else {
+        const guestIcon = await getOrCreateGuestDefaultIcon();
+        const guestLocal = await loadLocalCompanion(null);
+        if (mounted) {
+          dispatch({ type: "SET_DEFAULT_COMPANION_ICON", iconId: guestIcon });
+          dispatch({ type: "SET_COMPANION", companion: guestLocal });
+        }
       }
-    });
+    };
 
     // Restore persisted session on mount
     supabase.auth.getSession().then(({ data: { session } }) => {
       if (!mounted) return;
       dispatch({ type: "SET_SESSION", session });
-      const metaComp = session?.user?.user_metadata?.cooking_companion as
-        | CookingCompanion
-        | undefined;
-      if (metaComp?.name && metaComp?.iconId) {
-        resolvedRemoteCompanion = true;
-        dispatch({ type: "SET_COMPANION", companion: metaComp });
-      }
+      void resolveCompanionForSession(session);
     });
 
     // Keep state in sync with Supabase auth changes
@@ -110,13 +166,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       (_event, session) => {
         if (!mounted) return;
         dispatch({ type: "SET_SESSION", session });
-        const metaComp = session?.user?.user_metadata?.cooking_companion as
-          | CookingCompanion
-          | undefined;
-        if (metaComp?.name && metaComp?.iconId) {
-          resolvedRemoteCompanion = true;
-          dispatch({ type: "SET_COMPANION", companion: metaComp });
-        }
+        void resolveCompanionForSession(session);
       }
     );
 
@@ -155,12 +205,28 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         return metaComp;
       }
 
-      const localComp = await loadLocalCompanion();
+      const localComp = await loadLocalCompanion(data.user?.id);
       if (localComp?.name && localComp?.iconId) {
         dispatch({ type: "SET_COMPANION", companion: localComp });
+        // Best-effort sync of pre-existing local companion to Supabase profile/metadata
+        if (data.session?.user) {
+          supabase.auth
+            .updateUser({ data: { cooking_companion: localComp } })
+            .catch(() => {});
+          supabase
+            .from("profiles")
+            .update({
+              display_name: localComp.name,
+              avatar_url: localComp.iconId,
+            })
+            .eq("id", data.session.user.id)
+            .then(() => {}, () => {});
+        }
         return localComp;
       }
 
+      // New user with no companion yet: clear any previous user's companion state
+      dispatch({ type: "SET_COMPANION", companion: null });
       return null;
     } finally {
       dispatch({ type: "SET_LOADING", loading: false });
@@ -171,7 +237,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     email: string,
     password: string,
     username?: string
-  ): Promise<void> {
+  ): Promise<{ hasSession: boolean }> {
     enforceRateLimit("auth_sign_up", 3, 60_000);
     dispatch({ type: "SET_LOADING", loading: true });
     try {
@@ -198,6 +264,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         );
       }
       if (data.session && data.user && displayName) {
+        dispatch({ type: "SET_SESSION", session: data.session });
         const { error: profileErr } = await supabase
           .from("profiles")
           .update({ display_name: displayName })
@@ -206,6 +273,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           console.warn("Profile display_name sync skipped:", profileErr.code);
         }
       }
+      return { hasSession: Boolean(data.session) };
     } finally {
       dispatch({ type: "SET_LOADING", loading: false });
     }
@@ -314,12 +382,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       iconId: companion.iconId,
     };
 
-    // Save locally in SQLite / in-memory db_meta so it always works
+    // Save locally scoped to the current user (or guest) so companions never bleed across accounts
     try {
       const db = await getDb();
+      const metaKey = getCompanionMetaKey(state.session?.user?.id);
       await db.runAsync(
         "INSERT OR REPLACE INTO db_meta (key, value) VALUES (?, ?)",
-        ["cooking_companion", JSON.stringify(trimmed)]
+        [metaKey, JSON.stringify(trimmed)]
       );
     } catch (e) {
       console.warn("Failed to persist companion locally:", e);

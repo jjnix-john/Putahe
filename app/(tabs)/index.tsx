@@ -15,26 +15,17 @@ import { router } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
 import { useRecipes } from "@/stores/RecipeContext";
 import { useAuth } from "@/stores/AuthContext";
+import { useTheme } from "@/stores/ThemeContext";
 import { THEME } from "@/constants/theme";
 import { getCompanionMoodImage, getCompanionOption } from "@/lib/companions";
 import { formatChefName } from "@/lib/format";
+import { getRecipeImageSource } from "@/lib/recipeImages";
 import { RecipeCard } from "@/components/RecipeCard";
 import { CompanionReaction } from "@/components/CompanionReaction";
 import { SystemBackground } from "@/components/SystemBackground";
 import type { Recipe } from "@/types/index";
 
 const GUEST_RECIPE_LIMIT = 20;
-
-const QUICK_TAGS = [
-  "Chicken",
-  "Filipino",
-  "Pasta",
-  "Seafood",
-  "Pizza",
-  "Beef",
-  "Salad",
-  "Dessert",
-];
 
 export default function DiscoverScreen() {
   const {
@@ -54,9 +45,11 @@ export default function DiscoverScreen() {
     isRecipeSaved,
   } = useRecipes();
 
-  const { session, companion } = useAuth();
+  const { session, companion, defaultCompanionIconId } = useAuth();
+  const { colors, cardLayout } = useTheme();
   const isGuestMode = !session;
-  const companionOption = getCompanionOption(companion?.iconId);
+  const activeCompanionIconId = companion?.iconId ?? defaultCompanionIconId;
+  const companionOption = getCompanionOption(activeCompanionIconId);
 
   const [query, setQuery] = useState("");
   const [submittedQuery, setSubmittedQuery] = useState("");
@@ -153,7 +146,15 @@ export default function DiscoverScreen() {
     <SystemBackground>
       <View style={styles.root}>
         {/* Top Header Card with Cooking Companion */}
-        <View style={styles.topHeader}>
+        <View
+          style={[
+            styles.topHeader,
+            {
+              backgroundColor: colors.surfaceTranslucent,
+              borderBottomColor: colors.border,
+            },
+          ]}
+        >
           <View style={styles.companionBanner}>
             <Pressable
               onPress={() => router.push("/(auth)/companion-setup")}
@@ -169,51 +170,57 @@ export default function DiscoverScreen() {
                 ]}
               >
                 <Image
-                  source={getCompanionMoodImage(companion?.iconId, headerMood)}
+                  source={getCompanionMoodImage(activeCompanionIconId, headerMood)}
                   style={styles.companionAvatar}
                   resizeMode="contain"
                 />
               </View>
               <View style={styles.companionTextBox}>
                 <View style={styles.greetingTagRow}>
-                  <Text style={styles.greetingLabel}>
-                    {companion
-                      ? formatChefName(companion.name).toUpperCase()
-                      : "CHOOSE YOUR CHEF"}
+                  <Text
+                    style={[styles.headerTitle, { color: colors.textPrimary }]}
+                    numberOfLines={1}
+                  >
+                    {companion?.name
+                      ? formatChefName(companion.name)
+                      : "Name your companion"}
                   </Text>
-                  <Ionicons name="pencil" size={11} color="#646F58" />
+                  <Ionicons name="pencil" size={12} color={colors.textSecondary} />
                 </View>
-                <Text style={styles.headerTitle} numberOfLines={1}>
-                  {companion
-                    ? `What are we cooking today?`
-                    : "Tap to create your Cooking Companion!"}
-                </Text>
               </View>
             </Pressable>
 
             <Pressable
-              style={styles.snapQuickBtn}
+              style={[styles.snapQuickBtn, { backgroundColor: colors.brand }]}
               onPress={() => router.push("/(tabs)/snap")}
               accessibilityRole="button"
               accessibilityLabel="Snap a dish photo"
             >
-              <Ionicons name="camera" size={18} color="#FFFFFF" />
+              <Ionicons name="camera" size={18} color={colors.brandTextOnBrand} />
             </Pressable>
           </View>
 
           {/* Search Bar */}
           <View style={styles.searchRow}>
-            <View style={styles.searchPill}>
+            <View
+              style={[
+                styles.searchPill,
+                {
+                  backgroundColor: colors.surfaceSoft,
+                  borderColor: colors.border,
+                },
+              ]}
+            >
               <Ionicons
                 name="search"
                 size={18}
-                color="#646F58"
+                color={colors.textSecondary}
                 style={{ marginRight: 8 }}
               />
               <TextInput
-                style={styles.searchInput}
-                placeholder="Search 100+ recipes, ingredients, cuisines…"
-                placeholderTextColor="#7D8570"
+                style={[styles.searchInput, { color: colors.textPrimary }]}
+                placeholder="Search recipes or ingredients…"
+                placeholderTextColor={colors.textMuted}
                 value={query}
                 onChangeText={(text) => {
                   setQuery(text);
@@ -238,11 +245,18 @@ export default function DiscoverScreen() {
               )}
             </View>
             <Pressable
-              style={styles.searchButton}
+              style={[styles.searchButton, { backgroundColor: colors.brand }]}
               onPress={() => handleSearch()}
               disabled={loading}
             >
-              <Text style={styles.searchButtonText}>Go</Text>
+              <Text
+                style={[
+                  styles.searchButtonText,
+                  { color: colors.brandTextOnBrand },
+                ]}
+              >
+                Go
+              </Text>
             </Pressable>
           </View>
         </View>
@@ -253,9 +267,8 @@ export default function DiscoverScreen() {
             <View style={styles.stateCard}>
               <CompanionReaction
                 mood="curious"
-                size={130}
-                title="Searching the recipe books…"
-                subtitle="Your companion is gathering delicious dishes for you."
+                size={105}
+                title="Loading recipes…"
               />
               <ActivityIndicator
                 size="small"
@@ -269,8 +282,8 @@ export default function DiscoverScreen() {
             <View style={styles.stateCard}>
               <CompanionReaction
                 mood="sad"
-                size={125}
-                title="Oops! Couldn't reach the kitchen"
+                size={105}
+                title="Couldn't load recipes"
                 subtitle={error}
               />
               <Pressable
@@ -283,6 +296,11 @@ export default function DiscoverScreen() {
           </View>
         ) : (
           <FlatList
+            key={cardLayout === "grid" ? "discover-grid" : "discover-list"}
+            numColumns={cardLayout === "grid" ? 2 : 1}
+            columnWrapperStyle={
+              cardLayout === "grid" ? { gap: 12 } : undefined
+            }
             data={displayedRecipes}
             keyExtractor={(item) => item.id}
             contentContainerStyle={styles.listContent}
@@ -291,51 +309,43 @@ export default function DiscoverScreen() {
             refreshControl={
               <RefreshControl
                 refreshing={refreshing}
-                tintColor="#55903B"
-                colors={["#55903B", "#7EAF67"]}
+                tintColor={colors.brand}
+                colors={[colors.brand, colors.brandMedium]}
                 onRefresh={handleRefresh}
               />
             }
             ListHeaderComponent={
               <View>
-                {/* Quick Search Tags */}
-                <ScrollView
-                  horizontal
-                  showsHorizontalScrollIndicator={false}
-                  contentContainerStyle={styles.quickTagsRow}
-                >
-                  {QUICK_TAGS.map((tag) => (
-                    <Pressable
-                      key={tag}
-                      style={styles.quickTagChip}
-                      onPress={() => {
-                        setQuery(tag);
-                        handleSearch(tag);
-                      }}
-                    >
-                      <Ionicons name="sparkles" size={11} color="#55903B" />
-                      <Text style={styles.quickTagText}>{tag}</Text>
-                    </Pressable>
-                  ))}
-                </ScrollView>
-
                 {/* Featured Horizontal Carousel (shown when not actively searching) */}
                 {!isSearching && featuredRecipes.length > 0 && (
                   <View style={styles.featuredSection}>
                     <View style={styles.sectionHeaderRow}>
-                      <View>
-                        <Text style={styles.sectionTitle}>
-                          Featured Today
-                        </Text>
-                        <Text style={styles.sectionSubtitle}>
-                          Handpicked dishes from your companion
-                        </Text>
-                      </View>
-                      <View style={styles.countBadge}>
-                        <Text style={styles.countBadgeText}>
+                      <Text
+                        style={[
+                          styles.sectionTitle,
+                          { color: colors.textPrimary },
+                        ]}
+                      >
+                        Featured
+                      </Text>
+                      <View
+                        style={[
+                          styles.countBadge,
+                          {
+                            backgroundColor: colors.brandSoftBg,
+                            borderColor: colors.brandSoftBorder,
+                          },
+                        ]}
+                      >
+                        <Text
+                          style={[
+                            styles.countBadgeText,
+                            { color: colors.brand },
+                          ]}
+                        >
                           {isGuestMode
-                            ? `${visibleCatalog.length} / ${GUEST_RECIPE_LIMIT} guest`
-                            : `${catalog.length}+ recipes`}
+                            ? `${visibleCatalog.length} / ${GUEST_RECIPE_LIMIT}`
+                            : `${catalog.length}+`}
                         </Text>
                       </View>
                     </View>
@@ -347,32 +357,55 @@ export default function DiscoverScreen() {
                     >
                       {featuredRecipes.map((item) => {
                         const saved = isRecipeSaved(item.id);
+                        const imgSrc = getRecipeImageSource(item.thumbnail);
                         const totalTime =
                           (item.prepTimeMinutes ?? 15) +
                           (item.cookTimeMinutes ?? 25);
+                        const subLine = [
+                          item.area || item.category,
+                          `${totalTime}m`,
+                        ]
+                          .filter(Boolean)
+                          .join(" · ");
                         return (
                           <Pressable
                             key={item.id}
-                            style={styles.featuredCard}
+                            style={({ pressed }) => [
+                              styles.featuredCard,
+                              {
+                                backgroundColor: colors.surface,
+                                borderColor: colors.border,
+                              },
+                              pressed && { opacity: 0.92 },
+                            ]}
                             onPress={() => handleSelectRecipe(item)}
                           >
-                            <Image
-                              source={{ uri: item.thumbnail }}
-                              style={styles.featuredImage}
-                              resizeMode="cover"
-                            />
-                            <View style={styles.featuredTopBadges}>
-                              <View style={styles.featuredAreaPill}>
-                                <Text style={styles.featuredAreaText}>
-                                  {item.area || item.category}
-                                </Text>
-                              </View>
+                            <View
+                              style={[
+                                styles.featuredThumbFrame,
+                                { backgroundColor: colors.brandSoftBg },
+                              ]}
+                            >
+                              {imgSrc ? (
+                                <Image
+                                  source={imgSrc}
+                                  style={styles.featuredImage}
+                                  resizeMode="cover"
+                                />
+                              ) : (
+                                <View style={styles.featuredImageFallback} />
+                              )}
                               <Pressable
                                 onPress={(e) => {
                                   e.stopPropagation?.();
                                   handleToggleSave(item);
                                 }}
-                                style={styles.featuredSaveCircle}
+                                style={[
+                                  styles.featuredSaveCircle,
+                                  {
+                                    backgroundColor: colors.surfaceTranslucent,
+                                  },
+                                ]}
                                 hitSlop={8}
                                 accessibilityRole="button"
                                 accessibilityLabel={
@@ -385,9 +418,7 @@ export default function DiscoverScreen() {
                                   name={saved ? "bookmark" : "bookmark-outline"}
                                   size={15}
                                   color={
-                                    saved
-                                      ? THEME.colors.brandDark
-                                      : THEME.colors.textPrimary
+                                    saved ? colors.brand : colors.textPrimary
                                   }
                                 />
                               </Pressable>
@@ -395,38 +426,23 @@ export default function DiscoverScreen() {
 
                             <View style={styles.featuredBody}>
                               <Text
-                                style={styles.featuredTitle}
-                                numberOfLines={1}
+                                style={[
+                                  styles.featuredTitle,
+                                  { color: colors.textPrimary },
+                                ]}
+                                numberOfLines={2}
                               >
                                 {item.title}
                               </Text>
-                              <View style={styles.featuredMetaRow}>
-                                <View style={styles.featuredMetaItem}>
-                                  <Ionicons
-                                    name="star"
-                                    size={12}
-                                    color="#F59E0B"
-                                  />
-                                  <Text style={styles.featuredMetaText}>
-                                    {(item.rating ?? 4.8).toFixed(1)}
-                                  </Text>
-                                </View>
-                                <Text style={styles.featuredDot}>•</Text>
-                                <View style={styles.featuredMetaItem}>
-                                  <Ionicons
-                                    name="time-outline"
-                                    size={12}
-                                    color="#646F58"
-                                  />
-                                  <Text style={styles.featuredMetaText}>
-                                    {totalTime} min
-                                  </Text>
-                                </View>
-                                <Text style={styles.featuredDot}>•</Text>
-                                <Text style={styles.featuredMetaText}>
-                                  {item.difficulty ?? "Easy"}
-                                </Text>
-                              </View>
+                              <Text
+                                style={[
+                                  styles.featuredSubtitle,
+                                  { color: colors.textSecondary },
+                                ]}
+                                numberOfLines={1}
+                              >
+                                {subLine}
+                              </Text>
                             </View>
                           </Pressable>
                         );
@@ -457,13 +473,24 @@ export default function DiscoverScreen() {
                           }}
                           style={[
                             styles.categoryChip,
-                            active && styles.categoryChipActive,
+                            {
+                              backgroundColor: active
+                                ? colors.brand
+                                : colors.surfaceTranslucent,
+                              borderColor: active
+                                ? colors.brand
+                                : colors.border,
+                            },
                           ]}
                         >
                           <Text
                             style={[
                               styles.categoryChipText,
-                              active && styles.categoryChipTextActive,
+                              {
+                                color: active
+                                  ? colors.brandTextOnBrand
+                                  : colors.textSecondary,
+                              },
                             ]}
                           >
                             {cat}
@@ -476,16 +503,28 @@ export default function DiscoverScreen() {
 
                 {/* Feed Heading */}
                 <View style={styles.feedHeadingRow}>
-                  <Text style={styles.sectionTitle}>
+                  <Text
+                    style={[
+                      styles.sectionTitle,
+                      { color: colors.textPrimary },
+                    ]}
+                  >
                     {isSearching
-                      ? `Search Results (${displayedRecipes.length})`
+                      ? `Results (${displayedRecipes.length})`
                       : selectedCategory === "All"
-                        ? `Explore All Dishes (${displayedRecipes.length})`
-                        : `${selectedCategory} Dishes (${displayedRecipes.length})`}
+                        ? "All Recipes"
+                        : selectedCategory}
                   </Text>
                   {isSearching && (
                     <Pressable onPress={handleClear}>
-                      <Text style={styles.clearFilterText}>Clear Search</Text>
+                      <Text
+                        style={[
+                          styles.clearFilterText,
+                          { color: colors.brand },
+                        ]}
+                      >
+                        Clear
+                      </Text>
                     </Pressable>
                   )}
                 </View>
@@ -495,39 +534,22 @@ export default function DiscoverScreen() {
               <View style={styles.emptyBox}>
                 <CompanionReaction
                   mood="sad"
-                  size={120}
-                  title="No dishes matched that search"
-                  subtitle="Try another keyword or tap one of the category filters above!"
+                  size={100}
+                  title="No dishes found"
                 />
               </View>
             }
             ListFooterComponent={
               isGuestMode && displayedRecipes.length > 0 ? (
                 <View style={styles.guestUnlockCard}>
-                  <View style={styles.guestUnlockBadge}>
-                    <Ionicons
-                      name="lock-open-outline"
-                      size={14}
-                      color={THEME.colors.brandDark}
-                    />
-                    <Text style={styles.guestUnlockBadgeText}>
-                      GUEST PREVIEW · {GUEST_RECIPE_LIMIT} RECIPES MAX
-                    </Text>
-                  </View>
                   <Text style={styles.guestUnlockTitle}>
-                    Want to unlock all {Math.max(catalog.length, 50)}+ recipes?
-                  </Text>
-                  <Text style={styles.guestUnlockSub}>
-                    Sign in or create a free Putahe account to browse the full
-                    catalog, scan dishes with Snap AI, and join the Community.
+                    Sign in to unlock {Math.max(catalog.length, 50)}+ recipes
                   </Text>
                   <Pressable
                     style={styles.guestUnlockBtn}
                     onPress={() => router.push("/(auth)/sign-in")}
                   >
-                    <Text style={styles.guestUnlockBtnText}>
-                      Sign In / Create Account
-                    </Text>
+                    <Text style={styles.guestUnlockBtnText}>Sign In</Text>
                   </Pressable>
                 </View>
               ) : undefined
@@ -603,7 +625,7 @@ const styles = StyleSheet.create({
   headerTitle: {
     fontSize: 16,
     fontWeight: "800",
-    color: "#504B3A",
+    color: THEME.colors.textPrimary,
     marginTop: 1,
   },
   snapQuickBtn: {
@@ -687,7 +709,7 @@ const styles = StyleSheet.create({
   sectionTitle: {
     fontSize: 17,
     fontWeight: "800",
-    color: "#504B3A",
+    color: THEME.colors.textPrimary,
   },
   sectionSubtitle: {
     fontSize: 12,
@@ -708,81 +730,57 @@ const styles = StyleSheet.create({
     color: "#55903B",
   },
   featuredScroll: {
-    gap: 14,
+    gap: 12,
     paddingRight: 8,
   },
   featuredCard: {
-    width: 220,
-    backgroundColor: "rgba(255, 255, 255, 0.95)",
-    borderRadius: 22,
+    width: 176,
+    borderRadius: 18,
     overflow: "hidden",
     borderWidth: 1,
-    borderColor: "#E2EAE0",
-    elevation: 4,
-    shadowColor: "#504B3A",
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.08,
-    shadowRadius: 10,
+    elevation: 2,
+    shadowColor: "#1F2D1A",
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.07,
+    shadowRadius: 8,
+  },
+  featuredThumbFrame: {
+    width: "100%",
+    height: 118,
+    position: "relative",
   },
   featuredImage: {
     width: "100%",
-    height: 128,
+    height: "100%",
   },
-  featuredTopBadges: {
-    position: "absolute",
-    top: 8,
-    left: 8,
-    right: 8,
-    flexDirection: "row",
-    justifyContent: "space-between",
-    alignItems: "center",
-  },
-  featuredAreaPill: {
-    backgroundColor: "rgba(80, 75, 58, 0.82)",
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-    borderRadius: 999,
-  },
-  featuredAreaText: {
-    color: "#FFFFFF",
-    fontSize: 10.5,
-    fontWeight: "700",
+  featuredImageFallback: {
+    width: "100%",
+    height: "100%",
   },
   featuredSaveCircle: {
+    position: "absolute",
+    top: 8,
+    right: 8,
     width: 30,
     height: 30,
     borderRadius: 15,
-    backgroundColor: "rgba(255, 255, 255, 0.94)",
     alignItems: "center",
     justifyContent: "center",
   },
   featuredBody: {
-    padding: 12,
+    paddingHorizontal: 11,
+    paddingVertical: 10,
   },
   featuredTitle: {
-    fontSize: 14.5,
-    fontWeight: "800",
-    color: "#504B3A",
-    marginBottom: 6,
-  },
-  featuredMetaRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 5,
-  },
-  featuredMetaItem: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 3,
-  },
-  featuredMetaText: {
-    fontSize: 11.5,
-    color: "#646F58",
+    fontSize: 14,
     fontWeight: "700",
+    lineHeight: 18,
+    letterSpacing: -0.1,
   },
-  featuredDot: {
-    color: "#7D8570",
-    fontSize: 11,
+  featuredSubtitle: {
+    fontSize: 12,
+    fontWeight: "500",
+    marginTop: 4,
   },
   categorySection: {
     marginBottom: 14,

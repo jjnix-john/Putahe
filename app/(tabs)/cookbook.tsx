@@ -2,6 +2,7 @@ import { Alert, FlatList, Pressable, Text, View } from "react-native";
 import { router } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
 import { useRecipes } from "@/stores/RecipeContext";
+import { useTheme } from "@/stores/ThemeContext";
 import { RecipeCard } from "@/components/RecipeCard";
 import { CompanionReaction } from "@/components/CompanionReaction";
 import { SystemBackground } from "@/components/SystemBackground";
@@ -9,6 +10,7 @@ import type { Recipe } from "@/types/index";
 
 export default function CookbookScreen() {
   const { savedRecipes, removeSavedRecipe } = useRecipes();
+  const { colors, cardLayout } = useTheme();
 
   function handleSelectRecipe(recipe: Recipe) {
     router.push({ pathname: "/recipe/[id]", params: { id: recipe.id } });
@@ -16,8 +18,8 @@ export default function CookbookScreen() {
 
   function handleConfirmRemove(recipe: Recipe) {
     Alert.alert(
-      "Remove from Cookbook",
-      `Remove "${recipe.title}" from your saved recipes?`,
+      "Remove Recipe",
+      `Remove "${recipe.title}" from your cookbook?`,
       [
         { text: "Cancel", style: "cancel" },
         {
@@ -33,37 +35,104 @@ export default function CookbookScreen() {
 
   return (
     <SystemBackground>
-      <View className="flex-1">
-        <View className="bg-white/95 px-4 py-3 border-b border-mist flex-row items-center justify-between">
-          <View>
-            <Text className="text-khaki font-bold text-base">
+      <View style={{ flex: 1 }}>
+        <View
+          style={{
+            backgroundColor: colors.surfaceTranslucent,
+            borderBottomColor: colors.border,
+            borderBottomWidth: 1,
+            paddingHorizontal: 16,
+            paddingVertical: 12,
+            flexDirection: "row",
+            alignItems: "center",
+            justifyContent: "space-between",
+          }}
+        >
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+            <Text
+              style={{
+                color: colors.textPrimary,
+                fontWeight: "700",
+                fontSize: 16,
+              }}
+            >
               Saved Recipes
             </Text>
-            <Text className="text-olive-light text-xs mt-0.5">
-              {savedRecipes.length}{" "}
-              {savedRecipes.length === 1 ? "dish" : "dishes"} in your personal
-              cookbook
-            </Text>
+            <View
+              style={{
+                backgroundColor: colors.brandSoftBg,
+                paddingHorizontal: 10,
+                paddingVertical: 2,
+                borderRadius: 999,
+              }}
+            >
+              <Text
+                style={{
+                  color: colors.brand,
+                  fontWeight: "700",
+                  fontSize: 12,
+                }}
+              >
+                {savedRecipes.length}
+              </Text>
+            </View>
           </View>
-          <View className="w-9 h-9 rounded-full bg-mint items-center justify-center">
-            <Ionicons name="book-outline" size={18} color="#55903B" />
+          <View
+            style={{
+              width: 32,
+              height: 32,
+              borderRadius: 16,
+              backgroundColor: colors.brandSoftBg,
+              alignItems: "center",
+              justifyContent: "center",
+            }}
+          >
+            <Ionicons name="book-outline" size={16} color={colors.brand} />
           </View>
         </View>
 
         {savedRecipes.length === 0 ? (
-          <View className="flex-1 items-center justify-center px-8">
-            <View className="bg-white/95 border border-mist rounded-3xl p-6 items-center w-full">
+          <View
+            style={{
+              flex: 1,
+              alignItems: "center",
+              justifyContent: "center",
+              paddingHorizontal: 32,
+            }}
+          >
+            <View
+              style={{
+                backgroundColor: colors.surfaceTranslucent,
+                borderColor: colors.border,
+                borderWidth: 1,
+                borderRadius: 24,
+                padding: 24,
+                alignItems: "center",
+                width: "100%",
+              }}
+            >
               <CompanionReaction
                 mood="curious"
-                size={125}
-                title="Your cookbook is empty"
-                subtitle="Bookmark your favorite dishes from Discover, Snap, or Pantry so we can cook them anytime!"
+                size={105}
+                title="No saved recipes yet"
               />
               <Pressable
                 onPress={() => router.push("/(tabs)")}
-                className="mt-5 bg-malachite rounded-xl px-6 py-3 active:opacity-80"
+                style={{
+                  marginTop: 20,
+                  backgroundColor: colors.brand,
+                  borderRadius: 999,
+                  paddingHorizontal: 28,
+                  paddingVertical: 12,
+                }}
               >
-                <Text className="text-white font-bold text-sm">
+                <Text
+                  style={{
+                    color: colors.brandTextOnBrand,
+                    fontWeight: "700",
+                    fontSize: 14,
+                  }}
+                >
                   Discover Dishes
                 </Text>
               </Pressable>
@@ -71,21 +140,15 @@ export default function CookbookScreen() {
           </View>
         ) : (
           <FlatList
+            key={cardLayout === "grid" ? "cookbook-grid" : "cookbook-list"}
+            numColumns={cardLayout === "grid" ? 2 : 1}
+            columnWrapperStyle={
+              cardLayout === "grid" ? { gap: 12 } : undefined
+            }
             data={savedRecipes}
             keyExtractor={(item) => item.id}
             contentContainerStyle={{ padding: 16 }}
             showsVerticalScrollIndicator={false}
-            ListHeaderComponent={
-              <CompanionReaction
-                mood="happy"
-                size={64}
-                compact
-                title="Your Personal Recipe Collection"
-                subtitle={`You have ${savedRecipes.length} saved ${
-                  savedRecipes.length === 1 ? "recipe" : "recipes"
-                } ready for the kitchen!`}
-              />
-            }
             renderItem={({ item }) => (
               <RecipeCard
                 recipe={item}

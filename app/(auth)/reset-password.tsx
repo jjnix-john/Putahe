@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   ActivityIndicator,
   KeyboardAvoidingView,
@@ -23,8 +23,32 @@ export default function ResetPasswordScreen() {
   const [confirmPassword, setConfirmPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
+  const [checkingSession, setCheckingSession] = useState(true);
+  const [hasRecoverySession, setHasRecoverySession] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [updated, setUpdated] = useState(false);
+
+  useEffect(() => {
+    let mounted = true;
+    supabase.auth.getSession().then(({ data: { session } }) => {
+      if (!mounted) return;
+      setHasRecoverySession(Boolean(session));
+      setCheckingSession(false);
+    });
+    const { data: listener } = supabase.auth.onAuthStateChange(
+      (event, session) => {
+        if (!mounted) return;
+        if (event === "PASSWORD_RECOVERY" || session) {
+          setHasRecoverySession(true);
+          setCheckingSession(false);
+        }
+      }
+    );
+    return () => {
+      mounted = false;
+      listener.subscription.unsubscribe();
+    };
+  }, []);
 
   async function handleUpdatePassword() {
     if (loading) return;
@@ -103,7 +127,34 @@ export default function ResetPasswordScreen() {
               </View>
             )}
 
-            {updated ? (
+            {checkingSession ? (
+              <View style={styles.checkingBox}>
+                <ActivityIndicator color="#55903B" size="small" />
+                <Text style={styles.subtitle}>Verifying reset link…</Text>
+              </View>
+            ) : !hasRecoverySession ? (
+              <View style={styles.successBox}>
+                <View style={styles.errorBanner}>
+                  <Ionicons
+                    name="alert-circle-outline"
+                    size={18}
+                    color="#B91C1C"
+                  />
+                  <Text style={styles.errorText}>
+                    This password reset link is missing or has expired. Please
+                    request a new reset link.
+                  </Text>
+                </View>
+                <Pressable
+                  style={styles.primaryButton}
+                  onPress={() => router.replace("/(auth)/forgot-password")}
+                >
+                  <Text style={styles.primaryButtonText}>
+                    Request New Reset Link
+                  </Text>
+                </Pressable>
+              </View>
+            ) : updated ? (
               <View style={styles.successBox}>
                 <View style={styles.sentBanner}>
                   <Ionicons name="checkmark-circle" size={22} color="#55903B" />
@@ -266,6 +317,12 @@ const styles = StyleSheet.create({
   },
   successBox: {
     gap: 14,
+  },
+  checkingBox: {
+    alignItems: "center",
+    justifyContent: "center",
+    paddingVertical: 18,
+    gap: 10,
   },
   sentBanner: {
     flexDirection: "row",
